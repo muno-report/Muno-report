@@ -799,11 +799,26 @@ var GROUPS = [
   { title: "ระดับ หมวดขึ้นไป", people: [] }
 ];
 
+// แก้ชื่อที่แสดง (ใช้ได้ทั้งรายชื่อจากชีตและที่จำไว้ในเครื่อง) — แก้ที่ชีตแล้วบรรทัดนี้ไม่มีผลเสียหาย
+var NAME_FIXES = [
+  [/พ\.ต\.อ\.\s*บัญญัติ\s*วงษ์สุวรรณ/g, "พ.ต.อ.จารุกิตต์ ศรีเดช"]
+];
+function fixNames(groups) {
+  try {
+    groups.forEach(function (g) {
+      (g.people || []).forEach(function (p) {
+        NAME_FIXES.forEach(function (f) { p.name = String(p.name).replace(f[0], f[1]); });
+      });
+    });
+  } catch (e) {}
+  return groups;
+}
+
 // ใช้รายชื่อที่จำไว้ในเครื่องก่อน (เปิดเร็ว / ไม่มีเน็ตก็ใช้ได้)
 var hadNamesCache = false;
 try {
   var namesCache = JSON.parse(localStorage.getItem("namesCache") || "null");
-  if (namesCache && namesCache.length === 3) { GROUPS = namesCache; hadNamesCache = true; }
+  if (namesCache && namesCache.length === 3) { GROUPS = fixNames(namesCache); hadNamesCache = true; }
 } catch (e) {}
 
 // สองตัวเลือกสำหรับระดับหมวด
@@ -4157,6 +4172,7 @@ function loadNames() {
     .then(function (res) { return res.json(); })
     .then(function (data) {
       if (!data.ok || !data.groups) { throw new Error("no names"); }
+      data.groups = fixNames(data.groups);
       var changed = JSON.stringify(data.groups) !== JSON.stringify(GROUPS);
       GROUPS = data.groups;
       try { localStorage.setItem("namesCache", JSON.stringify(GROUPS)); } catch (e) {}
@@ -4319,7 +4335,7 @@ for (var fk in FOLD_IDS) { setFold(fk, !!foldState[fk]); }
 
 // ================== เลขเวอร์ชัน ==================
 // แก้ไฟล์ครั้งไหน ให้เปลี่ยนตรงนี้ จะได้รู้ว่าอัปโหลดตัวใหม่สำเร็จ
-var APP_VERSION = "6 ธ.ค. 69 · รุ่นที่ 51";
+var APP_VERSION = "7 ธ.ค. 69 · รุ่นที่ 52";
 $("ver").textContent = "เวอร์ชัน " + APP_VERSION;
 
 // ================== เริ่มต้น ==================
