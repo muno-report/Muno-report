@@ -804,9 +804,16 @@ var NAME_FIXES = [
   [/พ\.ต\.อ\.\s*บัญญัติ\s*วงษ์สุวรรณ/g, "พ.ต.อ.จารุกิตติ์ ศรีเดช"],
   [/จารุกิตต์/g, "จารุกิตติ์"]   // กันกรณีชีต/ที่จำไว้ยังเป็นการสะกดรุ่นก่อน
 ];
+// ซ่อนชื่อที่ไม่ต้องการให้ขึ้นในรายการ (ไม่ต้องรอแก้ชีต) — แก้ที่ชีตแล้วบรรทัดนี้ไม่มีผลเสียหาย
+var NAME_HIDE = [
+  /ศิริชัย\s*เพชรรักษ์/
+];
 function fixNames(groups) {
   try {
     groups.forEach(function (g) {
+      g.people = (g.people || []).filter(function (p) {
+        return !NAME_HIDE.some(function (re) { return re.test(String(p.name)); });
+      });
       (g.people || []).forEach(function (p) {
         NAME_FIXES.forEach(function (f) { p.name = String(p.name).replace(f[0], f[1]); });
       });
@@ -4336,7 +4343,7 @@ for (var fk in FOLD_IDS) { setFold(fk, !!foldState[fk]); }
 
 // ================== เลขเวอร์ชัน ==================
 // แก้ไฟล์ครั้งไหน ให้เปลี่ยนตรงนี้ จะได้รู้ว่าอัปโหลดตัวใหม่สำเร็จ
-var APP_VERSION = "7 ธ.ค. 69 · รุ่นที่ 53";
+var APP_VERSION = "7 ธ.ค. 69 · รุ่นที่ 54";
 $("ver").textContent = "เวอร์ชัน " + APP_VERSION;
 
 // ================== เริ่มต้น ==================
