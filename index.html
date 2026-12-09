@@ -808,8 +808,20 @@ var NAME_FIXES = [
 var NAME_HIDE = [
   /ศิริชัย\s*เพชรรักษ์/
 ];
+// เพิ่มชื่อเข้ารายการ (group = ลำดับกลุ่ม 0=รองผู้กำกับขึ้นไป 1=สารวัตรขึ้นไป 2=หมวดขึ้นไป)
+// ถ้าในชีตมีชื่อนี้แล้ว (ชื่อตรงกัน) จะไม่เพิ่มซ้ำ
+var NAME_ADD = [
+  { group: 1, id: 900001, name: "พ.ต.ต.สมพร สุขบูรณ์ สวป.สภ.มูโนะ", sign: "มูโนะ22" }
+];
 function fixNames(groups) {
   try {
+    NAME_ADD.forEach(function (a) {
+      var g = groups[a.group];
+      if (!g) { return; }
+      var key = a.name.replace(/\s+/g, "");
+      var has = (g.people || []).some(function (p) { return String(p.name).replace(/\s+/g, "") === key; });
+      if (!has) { g.people = (g.people || []).concat([{ id: a.id, name: a.name, sign: a.sign }]); }
+    });
     groups.forEach(function (g) {
       g.people = (g.people || []).filter(function (p) {
         return !NAME_HIDE.some(function (re) { return re.test(String(p.name)); });
@@ -4343,7 +4355,7 @@ for (var fk in FOLD_IDS) { setFold(fk, !!foldState[fk]); }
 
 // ================== เลขเวอร์ชัน ==================
 // แก้ไฟล์ครั้งไหน ให้เปลี่ยนตรงนี้ จะได้รู้ว่าอัปโหลดตัวใหม่สำเร็จ
-var APP_VERSION = "7 ธ.ค. 69 · รุ่นที่ 54";
+var APP_VERSION = "9 ธ.ค. 69 · รุ่นที่ 55";
 $("ver").textContent = "เวอร์ชัน " + APP_VERSION;
 
 // ================== เริ่มต้น ==================
