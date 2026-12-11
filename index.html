@@ -3832,12 +3832,23 @@ function renderItem(it) {
   head.appendChild(lab);
   body.appendChild(head);
 
-  function field(val, ph, onInput) {
+  function field(val, ph, onInput, getCopy, label) {
+    var row = document.createElement("div");
+    row.style.cssText = "display:flex;gap:5px;align-items:stretch";
     var inp = document.createElement("input");
     inp.type = "text"; inp.className = "bin"; inp.value = val; inp.placeholder = ph;
+    inp.style.flex = "1"; inp.style.minWidth = "0"; inp.style.fontSize = "14px"; inp.style.paddingLeft = "8px"; inp.style.paddingRight = "4px";
     inp.setAttribute("autocomplete", "off");
     inp.oninput = function () { onInput(inp.value); };
-    body.appendChild(inp);
+    row.appendChild(inp);
+    if (getCopy) {
+      var cb2 = document.createElement("button");
+      cb2.className = "btn"; cb2.textContent = "📋" + label;
+      cb2.style.cssText = "white-space:nowrap;flex:none;padding:0 8px;font-size:12px;min-height:0;width:auto";
+      cb2.onclick = function () { var t = getCopy(); if (!t) { toast("ยังไม่มีข้อมูล"); return; } copyText(t, cb2); };
+      row.appendChild(cb2);
+    }
+    body.appendChild(row);
     return inp;
   }
   var chk = document.createElement("div");
@@ -3862,8 +3873,10 @@ function renderItem(it) {
 
   if (it.state === "done" || it.state === "fail") {
     if (it.type === "id") {
-      field(it.name, "ชื่อ-สกุล (เช่น นาย สมชาย ใจดี)", function (v) { it.name = v; update(); });
-      field(it.idv, "เลขบัตร x-xxxx-xxxxx-xx-x", function (v) { it.idv = v; drawChk(); update(); }).setAttribute("inputmode", "numeric");
+      field(it.name, "ชื่อ-สกุล (เช่น นาย สมชาย ใจดี)", function (v) { it.name = v; update(); },
+        function () { return it.name.trim(); }, "ชื่อ");
+      field(it.idv, "เลขบัตร x-xxxx-xxxxx-xx-x", function (v) { it.idv = v; drawChk(); update(); },
+        function () { var d = idDigits(it.idv); return d ? idFormat(d) : ""; }, "เลขบัตร").setAttribute("inputmode", "numeric");
       body.appendChild(chk); drawChk();
     } else if (it.type === "pl") {
       field(it.plate, "ทะเบียน + จังหวัด", function (v) { it.plate = v; drawChk(); update(); });
@@ -3883,7 +3896,7 @@ function renderItem(it) {
       });
     } else {
       var cp = document.createElement("button");
-      cp.className = "btn"; cp.textContent = "📋 คัดลอก";
+      cp.className = "btn"; cp.textContent = it.type === "id" ? "📋 ทั้งหมด" : "📋 คัดลอก";
       cp.onclick = function () { var t = itemLine(it); if (!t) { toast("ยังไม่มีข้อมูล"); return; } copyText(t, cp); };
       act.appendChild(cp);
     }
@@ -4710,7 +4723,7 @@ for (var fk in FOLD_IDS) { setFold(fk, !!foldState[fk]); }
 
 // ================== เลขเวอร์ชัน ==================
 // แก้ไฟล์ครั้งไหน ให้เปลี่ยนตรงนี้ จะได้รู้ว่าอัปโหลดตัวใหม่สำเร็จ
-var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 57";
+var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 58";
 $("ver").textContent = "เวอร์ชัน " + APP_VERSION;
 
 // ================== เริ่มต้น ==================
