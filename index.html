@@ -2568,6 +2568,21 @@ function idValid(d) {
   return (11 - (sum % 11)) % 10 === Number(d.charAt(12));
 }
 
+// เลขที่ผิดสูตร: ลองแก้ทีละ 1 หลักด้วยตัวเลขที่ตัวอ่านมักสับสน แล้วเก็บเฉพาะที่ผ่านสูตร (หลักแรกต้อง 1-8)
+var ID_CONF = { "0": "896", "1": "7", "2": "7", "3": "8", "4": "9", "5": "68", "6": "0589", "7": "12", "8": "03569", "9": "048" };
+function idFixes(d) {
+  var out = [];
+  if (!/^\d{13}$/.test(d) || idValid(d)) { return out; }
+  for (var i = 0; i < 13; i++) {
+    var cs = ID_CONF[d.charAt(i)] || "";
+    for (var k = 0; k < cs.length; k++) {
+      var w = d.slice(0, i) + cs.charAt(k) + d.slice(i + 1);
+      if (idValid(w) && /^[1-8]/.test(w) && out.indexOf(w) < 0) { out.push(w); }
+    }
+  }
+  return out;
+}
+
 function idFormat(d) {
   if (d.length !== 13) { return d; }
   return d.charAt(0) + "-" + d.slice(1, 5) + "-" + d.slice(5, 10) + "-" + d.slice(10, 12) + "-" + d.charAt(12);
@@ -3694,7 +3709,7 @@ setupCrop("pl");
 // อ่านทั้งรูปทีละรูปตามคิว (Google ก่อน ไม่ได้ค่อยใช้ตัวอ่านในเครื่อง) แล้วแยกเองว่าเป็นบัตรหรือป้าย
 
 var BATCH_MAX = 30;   // เลือกได้ครั้งละกี่รูป
-var batch = { items: [], seq: 0, chain: Promise.resolve() };
+var batch = { items: [], seq: 0, chain: Promise.resolve(), active: 0, gen: 0 };
 var NAME_TITLE_RE = "(นางสาว|น\\.ส\\.|นาง|นาย|เด็กชาย|เด็กหญิง|ด\\.ช\\.|ด\\.ญ\\.)";
 
 // ดึง "คำนำหน้า ชื่อ สกุล" จากข้อความทั้งบรรทัด (เริ่มนับตั้งแต่คำนำหน้า)
@@ -3742,6 +3757,17 @@ function prepFull(base, longSide, mode) {
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
   ctx.drawImage(base, 0, 0, cv.width, cv.height);
   enhance(cv, 0, mode);
+  return cv;
+}
+
+// ภาพสี ไม่ปรับความคมชัด (ให้ Google อ่านอีกมุมหนึ่งเมื่อรอบแรกเลขไม่ผ่านสูตร)
+function prepRaw(base, longSide) {
+  var s = Math.min(2, longSide / Math.max(base.width, base.height));
+  var cv = newCanvas(Math.max(1, Math.round(base.width * s)), Math.max(1, Math.round(base.height * s)));
+  var ctx = cv.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(base, 0, 0, cv.width, cv.height);
   return cv;
 }
 
@@ -3871,13 +3897,35 @@ function renderItem(it) {
     }
   }
 
+  var altBox = document.createElement("div");
+  altBox.className = "alts";
+  altBox.style.cssText = "display:flex;flex-wrap:wrap;gap:4px;margin-top:4px";
+  function drawAlts() {
+    altBox.innerHTML = "";
+    if (it.type !== "id") { return; }
+    var fx = idFixes(idDigits(it.idv)).slice(0, 8);
+    if (!fx.length) { return; }
+    var lb = document.createElement("span");
+    lb.className = "hint"; lb.style.cssText = "margin:0;flex-basis:100%";
+    lb.textContent = "เลขที่ผ่านสูตร (แก้ 1 หลัก) แตะเลือกให้ตรงบัตร:";
+    altBox.appendChild(lb);
+    fx.forEach(function (w) {
+      var b = document.createElement("button");
+      b.className = "btn"; b.textContent = idFormat(w);
+      b.style.cssText = "font-size:12px;padding:4px 7px;min-height:0;width:auto";
+      b.onclick = function () { it.idv = idFormat(w); it.note = ""; renderItem(it); update(); };
+      altBox.appendChild(b);
+    });
+  }
   if (it.state === "done" || it.state === "fail") {
     if (it.type === "id") {
       field(it.name, "ชื่อ-สกุล (เช่น นาย สมชาย ใจดี)", function (v) { it.name = v; update(); },
         function () { return it.name.trim(); }, "ชื่อ");
-      field(it.idv, "เลขบัตร x-xxxx-xxxxx-xx-x", function (v) { it.idv = v; drawChk(); update(); },
+      field(it.idv, "เลขบัตร x-xxxx-xxxxx-xx-x", function (v) { it.idv = v; it.note = ""; drawChk(); drawAlts(); update(); },
         function () { var d = idDigits(it.idv); return d ? idFormat(d) : ""; }, "เลขบัตร").setAttribute("inputmode", "numeric");
       body.appendChild(chk); drawChk();
+      if (it.note) { var nt = document.createElement("div"); nt.className = "chk no"; nt.textContent = it.note; body.appendChild(nt); }
+      body.appendChild(altBox); drawAlts();
     } else if (it.type === "pl") {
       field(it.plate, "ทะเบียน + จังหวัด", function (v) { it.plate = v; drawChk(); update(); });
       body.appendChild(chk); drawChk();
@@ -3923,11 +3971,33 @@ function readBatchItem(it) {
   var text = "", info = {}, res = null;
   return fileToCanvas(it.file).then(function (base) {
     it.thumb = makeThumb(base); renderItem(it);
-    var cloud = cloudEnabled()
-      ? cloudOcr(prepFull(base, 1800, "gray")).then(function (t) { text += "\n" + t; }, function () { info.cloud = "fail"; })
-      : Promise.resolve();
+    // ส่งให้ Google อ่าน 2 มุมพร้อมกัน (ภาพขาวดำคมชัด + ภาพสีต้นฉบับ) · รอบแรกผ่านก็จบเลย ไม่รอรอบสอง
+    function cloudPass(mk) {
+      return new Promise(function (ok) {
+        var cv; try { cv = mk(); } catch (e) { ok(""); return; }
+        cloudOcr(cv).then(ok, function () { info.cloud = "fail"; ok(""); });
+      });
+    }
+    function tryNow() { res = analyzeScanText(text, it.kind); return !!(res && res.complete); }
+    var cloud;
+    if (cloudEnabled()) {
+      var pA = cloudPass(function () { return prepFull(base, 1800, "gray"); });
+      var pB = cloudPass(function () { return prepRaw(base, 2000); });
+      cloud = pA.then(function (t) {
+        text += "\n" + t;
+        if (tryNow()) { return; }
+        return pB.then(function (t2) {
+          text += "\n" + t2;
+          if (tryNow()) { return; }
+          if (info.cloud === "fail") { return; }
+          // รอบสาม: ภาพปรับความต่างแบบ adaptive (กรณีแสงสะท้อน/เงา)
+          return cloudPass(function () { return prepFull(base, 1800, "adapt"); }).then(function (t3) { text += "\n" + t3; tryNow(); });
+        });
+      });
+    } else { cloud = Promise.resolve(); }
     return cloud.then(function () {
-      res = analyzeScanText(text, it.kind);
+      if (!cloudEnabled()) { tryNow(); }
+    }).then(function () {
       if (res && res.complete) { return; }
       return withOcr("id", function (w) {
         var cvs = {};
@@ -3940,23 +4010,38 @@ function readBatchItem(it) {
     });
   }).then(function () {
     if (res) {
-      if (it.kind === "id") { it.idv = res.idv ? idFormat(res.idv) : ""; it.name = res.name || ""; }
+      if (it.kind === "id") {
+        it.idv = res.idv ? idFormat(res.idv) : ""; it.name = res.name || ""; it.note = "";
+        var fx = idFixes(res.idv || "");
+        if (fx.length === 1) { it.note = "⚠️ เลขที่อ่านได้ " + it.idv + " ไม่ผ่านสูตร ปรับ 1 หลักให้ผ่าน — ตรวจกับบัตร"; it.idv = idFormat(fx[0]); }
+      }
       else { it.plate = res.plate; }
     }
     it.state = (res && (res.complete || res.idv || res.plate)) ? "done" : "fail";
   }, function () { it.state = "fail"; }).then(function () { renderItem(it); update(); });
 }
 
-// อ่านรูปที่ยังรอคิวทีละรูป
+// อ่านหลายรูปพร้อมกัน (ส่งให้ Google ครั้งละ BATCH_PAR รูป) · ตัวอ่านในเครื่องยังทำทีละงานเอง
+var BATCH_PAR = 4;
+function batchStatusDraw() {
+  var left = batch.items.filter(function (x) { return x.state === "wait" || x.state === "read"; }).length;
+  $("batchStatus").textContent = left ? "กำลังอ่านรูป... (เหลือ " + left + " รูป)"
+    : (batch.items.length ? "✓ อ่านครบแล้ว ตรวจกับรูปอีกครั้ง แก้ในช่องได้" : "");
+}
 function runBatch() {
-  batch.chain = batch.chain.then(function next() {
+  var gen = batch.gen;
+  while (batch.active < BATCH_PAR) {
     var it = null;
     for (var i = 0; i < batch.items.length; i++) { if (batch.items[i].state === "wait") { it = batch.items[i]; break; } }
-    if (!it) { $("batchStatus").textContent = batch.items.length ? "✓ อ่านครบแล้ว ตรวจกับรูปอีกครั้ง แก้ในช่องได้" : ""; return; }
-    var left = batch.items.filter(function (x) { return x.state === "wait" || x.state === "read"; }).length;
-    $("batchStatus").textContent = "กำลังอ่านรูป... (เหลือ " + left + " รูป)";
-    return readBatchItem(it).then(next);
-  });
+    if (!it) { break; }
+    batch.active++;
+    it.state = "read";
+    (function (it) {
+      var fin = function () { if (gen !== batch.gen) { return; } batch.active--; batchStatusDraw(); runBatch(); };
+      readBatchItem(it).then(fin, fin);
+    })(it);
+  }
+  batchStatusDraw();
 }
 
 function addBatchFiles(files, kind) {
@@ -3971,12 +4056,12 @@ function addBatchFiles(files, kind) {
     renderItem(it);
   });
   update();
-  loadOcr();   // เตรียมตัวอ่านในเครื่องไว้เผื่อ Google อ่านไม่ได้
+  if (!cloudEnabled()) { loadOcr(); }   // ตัวอ่านในเครื่องโหลดตอนจำเป็นเท่านั้น (ถ้า Google อ่านได้ก็ไม่ต้องโหลด)
   runBatch();
 }
 
 function clearBatch() {
-  batch.items = []; batch.chain = Promise.resolve();
+  batch.items = []; batch.chain = Promise.resolve(); batch.gen++; batch.active = 0;
   $("batchListId").innerHTML = "";
   $("batchListPl").innerHTML = "";
   $("batchStatus").textContent = "";
@@ -4723,7 +4808,7 @@ for (var fk in FOLD_IDS) { setFold(fk, !!foldState[fk]); }
 
 // ================== เลขเวอร์ชัน ==================
 // แก้ไฟล์ครั้งไหน ให้เปลี่ยนตรงนี้ จะได้รู้ว่าอัปโหลดตัวใหม่สำเร็จ
-var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 58";
+var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 61";
 $("ver").textContent = "เวอร์ชัน " + APP_VERSION;
 
 // ================== เริ่มต้น ==================
