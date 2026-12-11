@@ -232,6 +232,8 @@ input[type=datetime-local]{width:100%;background:var(--field);color:var(--tx);bo
 .tiltCol{flex:1;min-width:0}
 .tiltCol .btn{margin-top:6px;width:100%}
 .bsum{flex:1;min-width:0;display:flex;align-items:center;padding:0 8px;font-size:14px;color:var(--mu);border:1px solid var(--line);border-radius:10px;background:var(--field)}
+.bsec{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.bsecHead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:16px}
 .bitem{display:flex;gap:10px;padding:10px;border:1px solid var(--line);border-radius:12px;margin-top:8px;background:var(--field)}
 .bthumb{width:64px;height:64px;object-fit:cover;border-radius:8px;flex:none;border:1px solid var(--line);background:#000}
 .bbody{flex:1;min-width:0}
@@ -686,15 +688,26 @@ input[type=datetime-local]{width:100%;background:var(--field);color:var(--tx);bo
 </div>
 
 <div class="c" id="cardBatch" style="display:none">
-  <div class="l" style="margin-top:0;font-size:18px">📚 สแกนหลายรูปพร้อมกัน <i>เลือกได้หลายรูป อ่านบัตร/ป้ายให้อัตโนมัติ พร้อมชื่อ-สกุล</i></div>
-  <div class="actBar">
-    <p class="hint" id="batchStatus"></p>
+  <div class="l" style="margin-top:0;font-size:18px">📚 สแกนหลายรูปพร้อมกัน <i>เลือกได้ครั้งละหลายรูป แยกเป็นบัตรกับป้าย</i></div>
+  <p class="hint" id="batchStatus" style="margin:6px 0 0"></p>
+
+  <div class="bsec">
+    <div class="bsecHead"><b>🪪 บัตรประชาชน</b><span id="cntId" class="hint" style="margin:0"></span></div>
     <div class="actRow">
-      <label class="btn on">📚 เลือกรูป (หลายรูปได้)<input type="file" accept="image/*" multiple id="batchFile" hidden></label>
-      <button class="btn" id="batchClear">🗑 ล้างผล</button>
+      <label class="btn on">📚 เลือกรูปบัตร (หลายรูปได้)<input type="file" accept="image/*" multiple id="batchFileId" hidden></label>
     </div>
+    <div id="batchListId"></div>
   </div>
-  <div id="batchList"></div>
+
+  <div class="bsec">
+    <div class="bsecHead"><b>🚗 ป้ายทะเบียน</b><span id="cntPl" class="hint" style="margin:0"></span></div>
+    <div class="actRow">
+      <label class="btn on">📚 เลือกรูปป้าย (หลายรูปได้)<input type="file" accept="image/*" multiple id="batchFilePl" hidden></label>
+    </div>
+    <div id="batchListPl"></div>
+  </div>
+
+  <div class="actRow" style="margin-top:12px"><button class="btn" id="batchClear">🗑 ล้างผลทั้งหมด</button></div>
 </div>
 
 <div class="c" id="cardId">
@@ -3755,15 +3768,19 @@ function makeThumb(cv) {
   return t.toDataURL("image/jpeg", 0.6);
 }
 
-// วิเคราะห์ข้อความที่อ่านได้ -> บัตร / ป้าย / ยังไม่รู้
-function analyzeScanText(text) {
-  var idr = findIdInText(text);
-  if (idr.valid.length) { return { type: "id", idv: idr.valid[0], name: parseThaiName(text), complete: true }; }
-  var pr = readPlate(text);
-  if (pr.plate && pr.full && !/ \d$/.test(pr.plate)) {
-    return { type: "pl", plate: (pr.plate + " " + pr.province).trim(), complete: !!pr.province };
+// วิเคราะห์ข้อความที่อ่านได้ตามชนิดที่เลือก (kind = "id" บัตร / "pl" ป้าย)
+function analyzeScanText(text, kind) {
+  if (kind === "id") {
+    var idr = findIdInText(text), nm = parseThaiName(text);
+    if (idr.valid.length) { return { idv: idr.valid[0], name: nm, complete: true }; }
+    if (idr.fallback) { return { idv: idr.fallback, name: nm, complete: false }; }
+    if (nm) { return { idv: "", name: nm, complete: false }; }
+    return null;
   }
-  if (idr.fallback) { return { type: "id", idv: idr.fallback, name: parseThaiName(text), complete: false, bad: true }; }
+  var pr = readPlate(text);
+  if (pr.plate && !(pr.full && / \d$/.test(pr.plate))) {
+    return { plate: (pr.plate + " " + pr.province).trim(), complete: !!(pr.full && pr.province) };
+  }
   return null;
 }
 
@@ -3780,11 +3797,14 @@ function itemLine(it) {
 }
 
 function drawBatchSummary() {
-  var n = batch.items.length, ok = 0, wait = 0;
-  batch.items.forEach(function (it) {
-    if (it.state === "done" || it.state === "fail") { ok++; } else { wait++; }
-  });
-  $("batchSum").textContent = n ? ("สแกนหลายรูป · " + n + " รายการ" + (wait ? " (อ่านแล้ว " + ok + ")" : "")) : "สแกนหลายรูป · ยังไม่มีรายการ";
+  var ids = batch.items.filter(function (x) { return x.kind === "id"; }).length;
+  var pls = batch.items.length - ids;
+  var wait = batch.items.filter(function (x) { return x.state === "wait" || x.state === "read"; }).length;
+  $("batchSum").textContent = batch.items.length
+    ? ("บัตร " + ids + " · ป้าย " + pls + (wait ? " (รออ่าน " + wait + ")" : ""))
+    : "สแกนหลายรูป · ยังไม่มีรายการ";
+  $("cntId").textContent = ids ? ids + " รูป" : "";
+  $("cntPl").textContent = pls ? pls + " รูป" : "";
 }
 
 function renderItem(it) {
@@ -3802,7 +3822,7 @@ function renderItem(it) {
   head.className = "bhead";
   var tag = document.createElement("span");
   tag.textContent = it.state === "wait" ? "⏳ รอคิว..." : it.state === "read" ? "🔍 กำลังอ่าน..." :
-                    it.type === "id" ? "🪪 บัตรประชาชน" : it.type === "pl" ? "🚗 ป้ายทะเบียน" : "❓ อ่านไม่ได้";
+                    it.state === "fail" ? "❓ อ่านไม่ได้ (พิมพ์เองได้)" : "รูปที่ " + it.n;
   head.appendChild(tag);
   var lab = document.createElement("label");
   var cb = document.createElement("input");
@@ -3869,7 +3889,7 @@ function renderItem(it) {
     }
     var re = document.createElement("button");
     re.className = "btn"; re.textContent = "↻ อ่านใหม่";
-    re.onclick = function () { it.state = "wait"; it.type = ""; it.name = ""; it.idv = ""; it.plate = ""; renderItem(it); update(); runBatch(); };
+    re.onclick = function () { it.state = "wait"; it.name = ""; it.idv = ""; it.plate = ""; renderItem(it); update(); runBatch(); };
     act.appendChild(re);
     body.appendChild(act);
   }
@@ -3894,22 +3914,23 @@ function readBatchItem(it) {
       ? cloudOcr(prepFull(base, 1800, "gray")).then(function (t) { text += "\n" + t; }, function () { info.cloud = "fail"; })
       : Promise.resolve();
     return cloud.then(function () {
-      res = analyzeScanText(text);
+      res = analyzeScanText(text, it.kind);
       if (res && res.complete) { return; }
       return withOcr("id", function (w) {
         var cvs = {};
         function cvOf(mode) { return cvs[mode] || (cvs[mode] = prepFull(base, 1600, mode)); }
-        function step(psm, mode) { return function () { return readCv(w, cvOf(mode), psm).then(function (t) { text += "\n" + t; res = analyzeScanText(text); }); }; }
-        return runSteps([step("6", "gray"), step("11", "gray"), step("6", "adapt")], function () { return !!(res && res.complete); });
+        function step(psm, mode) { return function () { return readCv(w, cvOf(mode), psm).then(function (t) { text += "\n" + t; res = analyzeScanText(text, it.kind); }); }; }
+        var steps = it.kind === "id" ? [step("6", "gray"), step("11", "gray"), step("6", "adapt")]
+                                     : [step("11", "gray"), step("6", "gray"), step("6", "adapt"), step("11", "adapt")];
+        return runSteps(steps, function () { return !!(res && res.complete); });
       });
     });
   }).then(function () {
     if (res) {
-      it.type = res.type;
-      if (res.type === "id") { it.idv = idFormat(res.idv); it.name = res.name || ""; }
+      if (it.kind === "id") { it.idv = res.idv ? idFormat(res.idv) : ""; it.name = res.name || ""; }
       else { it.plate = res.plate; }
     }
-    it.state = res ? "done" : "fail";
+    it.state = (res && (res.complete || res.idv || res.plate)) ? "done" : "fail";
   }, function () { it.state = "fail"; }).then(function () { renderItem(it); update(); });
 }
 
@@ -3925,15 +3946,15 @@ function runBatch() {
   });
 }
 
-function addBatchFiles(files) {
+function addBatchFiles(files, kind) {
   var arr = Array.prototype.slice.call(files || []);
   if (!arr.length) { return; }
   if (arr.length > BATCH_MAX) { toast("เลือกได้ครั้งละ " + BATCH_MAX + " รูป ใช้ " + BATCH_MAX + " รูปแรก"); arr = arr.slice(0, BATCH_MAX); }
   arr.forEach(function (f) {
-    var it = { n: ++batch.seq, file: f, state: "wait", type: "", name: "", idv: "", plate: "", on: true, thumb: "", el: document.createElement("div") };
+    var it = { n: ++batch.seq, file: f, kind: kind, type: kind, state: "wait", name: "", idv: "", plate: "", on: true, thumb: "", el: document.createElement("div") };
     it.el.className = "bitem";
     batch.items.push(it);
-    $("batchList").appendChild(it.el);
+    $(kind === "id" ? "batchListId" : "batchListPl").appendChild(it.el);
     renderItem(it);
   });
   update();
@@ -3943,18 +3964,21 @@ function addBatchFiles(files) {
 
 function clearBatch() {
   batch.items = []; batch.chain = Promise.resolve();
-  $("batchList").innerHTML = "";
+  $("batchListId").innerHTML = "";
+  $("batchListPl").innerHTML = "";
   $("batchStatus").textContent = "";
   drawBatchSummary();
 }
 
-$("batchFile").addEventListener("change", function () { addBatchFiles(this.files); this.value = ""; });
+$("batchFileId").addEventListener("change", function () { addBatchFiles(this.files, "id"); this.value = ""; });
+$("batchFilePl").addEventListener("change", function () { addBatchFiles(this.files, "pl"); this.value = ""; });
 $("batchClear").onclick = function () {
   if (!batch.items.length) { return; }
   if (confirm("ล้างผลสแกนหลายรูปทั้งหมด?")) { clearBatch(); update(); }
 };
 $("batchCopyAll").onclick = function () {
-  var lines = batch.items.filter(function (it) { return it.state === "done"; }).map(itemLine).filter(Boolean);
+  var done = batch.items.filter(function (it) { return it.state === "done"; });
+  var lines = done.filter(function (it) { return it.kind === "id"; }).concat(done.filter(function (it) { return it.kind === "pl"; })).map(itemLine).filter(Boolean);
   if (!lines.length) { toast("ยังไม่มีข้อมูลให้คัดลอก"); return; }
   copyText(lines.join("\n"), this);
 };
@@ -4008,7 +4032,8 @@ function buildMessage6() {
   var pt = plateText();
   if (pt) { lines.push(P6_INDENT + "ทะเบียนรถ " + pt); }
   // รายการจากสแกนหลายรูป (ที่ติ๊ก "ส่ง" ไว้)
-  batch.items.forEach(function (it) {
+  var sendOrder = batch.items.filter(function (x) { return x.kind === "id"; }).concat(batch.items.filter(function (x) { return x.kind === "pl"; }));
+  sendOrder.forEach(function (it) {
     if (!itemSendable(it)) { return; }
     if (it.type === "id") {
       if (it.name.trim()) { lines.push(P6_INDENT + "ชื่อ-สกุล " + it.name.trim()); }
@@ -4685,7 +4710,7 @@ for (var fk in FOLD_IDS) { setFold(fk, !!foldState[fk]); }
 
 // ================== เลขเวอร์ชัน ==================
 // แก้ไฟล์ครั้งไหน ให้เปลี่ยนตรงนี้ จะได้รู้ว่าอัปโหลดตัวใหม่สำเร็จ
-var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 56";
+var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 57";
 $("ver").textContent = "เวอร์ชัน " + APP_VERSION;
 
 // ================== เริ่มต้น ==================
