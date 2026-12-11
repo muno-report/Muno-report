@@ -231,6 +231,16 @@ input[type=datetime-local]{width:100%;background:var(--field);color:var(--tx);bo
 .prevWrap .prevCv{margin:0;max-height:90px;flex:none}
 .tiltCol{flex:1;min-width:0}
 .tiltCol .btn{margin-top:6px;width:100%}
+.bsum{flex:1;min-width:0;display:flex;align-items:center;padding:0 8px;font-size:14px;color:var(--mu);border:1px solid var(--line);border-radius:10px;background:var(--field)}
+.bitem{display:flex;gap:10px;padding:10px;border:1px solid var(--line);border-radius:12px;margin-top:8px;background:var(--field)}
+.bthumb{width:64px;height:64px;object-fit:cover;border-radius:8px;flex:none;border:1px solid var(--line);background:#000}
+.bbody{flex:1;min-width:0}
+.bhead{display:flex;justify-content:space-between;align-items:center;gap:6px;font-weight:700;font-size:14px}
+.bhead label{font-weight:400;font-size:13px;color:var(--mu);white-space:nowrap}
+.bin{width:100%;box-sizing:border-box;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--tx);font:inherit;font-size:16px;margin-top:4px}
+.bact{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+.bact .btn{padding:6px 10px;font-size:13px}
+.bitem .chk{margin-top:4px;font-size:13px}
 </style>
 </head>
 <body>
@@ -668,6 +678,23 @@ input[type=datetime-local]{width:100%;background:var(--field);color:var(--tx);bo
   </div>
   <div class="chk mu" id="plChk">ยังไม่มีทะเบียนรถ</div>
   <div class="alts" id="plAlts"></div>
+  <div class="rrow">
+    <button type="button" class="rchip" id="chipBatch" aria-label="สแกนหลายรูป">📚</button>
+    <div class="bsum" id="batchSum">สแกนหลายรูป · ยังไม่มีรายการ</div>
+    <button class="btn copyBtn" id="batchCopyAll">📋 คัดลอกทั้งหมด</button>
+  </div>
+</div>
+
+<div class="c" id="cardBatch" style="display:none">
+  <div class="l" style="margin-top:0;font-size:18px">📚 สแกนหลายรูปพร้อมกัน <i>เลือกได้หลายรูป อ่านบัตร/ป้ายให้อัตโนมัติ พร้อมชื่อ-สกุล</i></div>
+  <div class="actBar">
+    <p class="hint" id="batchStatus"></p>
+    <div class="actRow">
+      <label class="btn on">📚 เลือกรูป (หลายรูปได้)<input type="file" accept="image/*" multiple id="batchFile" hidden></label>
+      <button class="btn" id="batchClear">🗑 ล้างผล</button>
+    </div>
+  </div>
+  <div id="batchList"></div>
 </div>
 
 <div class="c" id="cardId">
@@ -3650,20 +3677,306 @@ $("plRot").onclick = function () { rotatePhoto("pl"); };
 setupCrop("id");
 setupCrop("pl");
 
+// ================== สแกนหลายรูปพร้อมกัน ==================
+// อ่านทั้งรูปทีละรูปตามคิว (Google ก่อน ไม่ได้ค่อยใช้ตัวอ่านในเครื่อง) แล้วแยกเองว่าเป็นบัตรหรือป้าย
+
+var BATCH_MAX = 30;   // เลือกได้ครั้งละกี่รูป
+var batch = { items: [], seq: 0, chain: Promise.resolve() };
+var NAME_TITLE_RE = "(นางสาว|น\\.ส\\.|นาง|นาย|เด็กชาย|เด็กหญิง|ด\\.ช\\.|ด\\.ญ\\.)";
+
+// ดึง "คำนำหน้า ชื่อ สกุล" จากข้อความทั้งบรรทัด (เริ่มนับตั้งแต่คำนำหน้า)
+function nameFromLine(line) {
+  var m = line.match(new RegExp(NAME_TITLE_RE + "\\s*(.*)$"));
+  if (!m) { return ""; }
+  var title = m[1], rest = m[2];
+  if (/^ทะเบียน/.test(rest)) { return ""; }   // "นายทะเบียน" ท้ายบัตร ไม่ใช่ชื่อคน
+  var toks = rest.split(" "), out = [];
+  for (var i = 0; i < toks.length; i++) {
+    var t = toks[i].replace(/[|,;:_]/g, "");
+    if (!t) { continue; }
+    if (/[0-9A-Za-z]/.test(t)) { break; }
+    if (/^(เกิด|วันที่|ศาสนา|ที่อยู่|Name|Last)/.test(t)) { break; }
+    if (!/^[ก-๎.\-]+$/.test(t)) { break; }
+    out.push(t);
+    if (out.length >= 3) { break; }
+  }
+  return out.length ? title + " " + out.join(" ") : "";
+}
+
+// อ่านชื่อ-สกุลจากข้อความบนบัตรประชาชน (บรรทัด "ชื่อตัวและชื่อสกุล นาย ...")
+function parseThaiName(text) {
+  var lines = normThai(text).split("\n").map(function (l) { return l.replace(/\s+/g, " ").trim(); }).filter(Boolean);
+  var i, r;
+  for (i = 0; i < lines.length; i++) {
+    if ((/ชื่อ/.test(lines[i]) && /สกุล/.test(lines[i])) || /ตัวและ/.test(lines[i])) {
+      r = nameFromLine(lines[i]); if (r) { return r; }
+      if (lines[i + 1]) { r = nameFromLine(lines[i + 1]); if (r) { return r; } }
+    }
+  }
+  var startRe = new RegExp("^" + NAME_TITLE_RE);
+  for (i = 0; i < lines.length; i++) {
+    if (startRe.test(lines[i])) { r = nameFromLine(lines[i]); if (r) { return r; } }
+  }
+  return "";
+}
+
+// ภาพทั้งใบ -> ขาวดำปรับความคมชัด ให้ Google / ตัวอ่านในเครื่องอ่าน
+function prepFull(base, longSide, mode) {
+  var s = Math.min(2.5, longSide / Math.max(base.width, base.height));
+  var cv = newCanvas(Math.max(1, Math.round(base.width * s)), Math.max(1, Math.round(base.height * s)));
+  var ctx = cv.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(base, 0, 0, cv.width, cv.height);
+  enhance(cv, 0, mode);
+  return cv;
+}
+
+function fileToCanvas(file) {
+  return new Promise(function (resolve, reject) {
+    var url = URL.createObjectURL(file);
+    var im = new Image();
+    im.onload = function () {
+      var sc = Math.min(1, 2400 / Math.max(im.naturalWidth, im.naturalHeight));
+      var cv = newCanvas(Math.max(1, Math.round(im.naturalWidth * sc)), Math.max(1, Math.round(im.naturalHeight * sc)));
+      cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
+      resolve(cv);
+    };
+    im.onerror = function () { URL.revokeObjectURL(url); reject(new Error("img")); };
+    im.src = url;
+  });
+}
+
+function makeThumb(cv) {
+  var sc = 160 / Math.max(cv.width, cv.height);
+  var t = newCanvas(Math.max(1, Math.round(cv.width * sc)), Math.max(1, Math.round(cv.height * sc)));
+  t.getContext("2d").drawImage(cv, 0, 0, t.width, t.height);
+  return t.toDataURL("image/jpeg", 0.6);
+}
+
+// วิเคราะห์ข้อความที่อ่านได้ -> บัตร / ป้าย / ยังไม่รู้
+function analyzeScanText(text) {
+  var idr = findIdInText(text);
+  if (idr.valid.length) { return { type: "id", idv: idr.valid[0], name: parseThaiName(text), complete: true }; }
+  var pr = readPlate(text);
+  if (pr.plate && pr.full && !/ \d$/.test(pr.plate)) {
+    return { type: "pl", plate: (pr.plate + " " + pr.province).trim(), complete: !!pr.province };
+  }
+  if (idr.fallback) { return { type: "id", idv: idr.fallback, name: parseThaiName(text), complete: false, bad: true }; }
+  return null;
+}
+
+function itemSendable(it) {
+  if (!it.on || it.state !== "done") { return false; }
+  return it.type === "id" ? !!(idDigits(it.idv) || it.name.trim()) : !!it.plate.trim();
+}
+function itemLine(it) {
+  if (it.type === "id") {
+    var d = idDigits(it.idv);
+    return [it.name.trim(), d ? idFormat(d) : ""].filter(Boolean).join(" ");
+  }
+  return it.plate.trim().replace(/\s+/g, " ");
+}
+
+function drawBatchSummary() {
+  var n = batch.items.length, ok = 0, wait = 0;
+  batch.items.forEach(function (it) {
+    if (it.state === "done" || it.state === "fail") { ok++; } else { wait++; }
+  });
+  $("batchSum").textContent = n ? ("สแกนหลายรูป · " + n + " รายการ" + (wait ? " (อ่านแล้ว " + ok + ")" : "")) : "สแกนหลายรูป · ยังไม่มีรายการ";
+}
+
+function renderItem(it) {
+  var el = it.el;
+  el.innerHTML = "";
+  var img = document.createElement("img");
+  img.className = "bthumb"; img.alt = "รูปที่ " + it.n;
+  if (it.thumb) { img.src = it.thumb; }
+  el.appendChild(img);
+  var body = document.createElement("div");
+  body.className = "bbody";
+  el.appendChild(body);
+
+  var head = document.createElement("div");
+  head.className = "bhead";
+  var tag = document.createElement("span");
+  tag.textContent = it.state === "wait" ? "⏳ รอคิว..." : it.state === "read" ? "🔍 กำลังอ่าน..." :
+                    it.type === "id" ? "🪪 บัตรประชาชน" : it.type === "pl" ? "🚗 ป้ายทะเบียน" : "❓ อ่านไม่ได้";
+  head.appendChild(tag);
+  var lab = document.createElement("label");
+  var cb = document.createElement("input");
+  cb.type = "checkbox"; cb.checked = it.on;
+  cb.onchange = function () { it.on = cb.checked; update(); };
+  lab.appendChild(cb); lab.appendChild(document.createTextNode(" ส่ง"));
+  head.appendChild(lab);
+  body.appendChild(head);
+
+  function field(val, ph, onInput) {
+    var inp = document.createElement("input");
+    inp.type = "text"; inp.className = "bin"; inp.value = val; inp.placeholder = ph;
+    inp.setAttribute("autocomplete", "off");
+    inp.oninput = function () { onInput(inp.value); };
+    body.appendChild(inp);
+    return inp;
+  }
+  var chk = document.createElement("div");
+  chk.className = "chk mu";
+  function drawChk() {
+    if (it.type === "id") {
+      var d = idDigits(it.idv);
+      if (!d) { chk.className = "chk mu"; chk.textContent = "ยังไม่มีเลขบัตร"; }
+      else if (d.length !== 13) { chk.className = "chk no"; chk.textContent = "⚠️ ต้องมี 13 หลัก (ตอนนี้ " + d.length + ")"; }
+      else if (idValid(d)) { chk.className = "chk ok"; chk.textContent = "✓ เลขบัตรถูกต้อง"; }
+      else { chk.className = "chk no"; chk.textContent = "✗ เลขไม่ถูกต้อง — ตรวจกับบัตรอีกครั้ง"; }
+    } else if (it.type === "pl") {
+      var t = normThai(it.plate.trim());
+      var m = t.match(/^(\d?[ก-ฮ]{1,3} ?\d{1,4})(?:\s+(.+))?$/);
+      if (!t) { chk.className = "chk mu"; chk.textContent = "ยังไม่มีทะเบียน"; }
+      else if (!m) { chk.className = "chk no"; chk.textContent = "⚠️ รูปแบบไม่เหมือนป้ายทะเบียน ตรวจอีกครั้ง"; }
+      else if (!m[2]) { chk.className = "chk ok"; chk.textContent = "✓ รูปแบบถูกต้อง · ยังไม่มีจังหวัด"; }
+      else if (PROVINCES.indexOf(m[2]) >= 0 || m[2] === "เบตง") { chk.className = "chk ok"; chk.textContent = "✓ รูปแบบทะเบียนถูกต้อง"; }
+      else { chk.className = "chk no"; chk.textContent = "⚠️ ไม่รู้จักจังหวัด \"" + m[2] + "\" ตรวจอีกครั้ง"; }
+    }
+  }
+
+  if (it.state === "done" || it.state === "fail") {
+    if (it.type === "id") {
+      field(it.name, "ชื่อ-สกุล (เช่น นาย สมชาย ใจดี)", function (v) { it.name = v; update(); });
+      field(it.idv, "เลขบัตร x-xxxx-xxxxx-xx-x", function (v) { it.idv = v; drawChk(); update(); }).setAttribute("inputmode", "numeric");
+      body.appendChild(chk); drawChk();
+    } else if (it.type === "pl") {
+      field(it.plate, "ทะเบียน + จังหวัด", function (v) { it.plate = v; drawChk(); update(); });
+      body.appendChild(chk); drawChk();
+    } else {
+      chk.className = "chk no"; chk.textContent = "อ่านรูปนี้ไม่ได้ — ถ่ายใหม่ให้ชัดและเต็มกรอบ หรือเลือกชนิดแล้วพิมพ์เอง";
+      body.appendChild(chk);
+    }
+    var act = document.createElement("div");
+    act.className = "bact";
+    if (!it.type) {
+      [["🪪 พิมพ์เป็นบัตร", "id"], ["🚗 พิมพ์เป็นป้าย", "pl"]].forEach(function (x) {
+        var b = document.createElement("button");
+        b.className = "btn"; b.textContent = x[0];
+        b.onclick = function () { it.type = x[1]; it.state = "done"; renderItem(it); update(); };
+        act.appendChild(b);
+      });
+    } else {
+      var cp = document.createElement("button");
+      cp.className = "btn"; cp.textContent = "📋 คัดลอก";
+      cp.onclick = function () { var t = itemLine(it); if (!t) { toast("ยังไม่มีข้อมูล"); return; } copyText(t, cp); };
+      act.appendChild(cp);
+    }
+    var re = document.createElement("button");
+    re.className = "btn"; re.textContent = "↻ อ่านใหม่";
+    re.onclick = function () { it.state = "wait"; it.type = ""; it.name = ""; it.idv = ""; it.plate = ""; renderItem(it); update(); runBatch(); };
+    act.appendChild(re);
+    body.appendChild(act);
+  }
+  var del = document.createElement("button");
+  del.className = "btn"; del.textContent = "✕ ลบ";
+  del.onclick = function () {
+    batch.items = batch.items.filter(function (x) { return x !== it; });
+    if (it.el.parentNode) { it.el.parentNode.removeChild(it.el); }
+    drawBatchSummary(); update();
+  };
+  var actDel = body.querySelector(".bact");
+  if (actDel) { actDel.appendChild(del); } else { var a2 = document.createElement("div"); a2.className = "bact"; a2.appendChild(del); body.appendChild(a2); }
+  drawBatchSummary();
+}
+
+function readBatchItem(it) {
+  it.state = "read"; renderItem(it);
+  var text = "", info = {}, res = null;
+  return fileToCanvas(it.file).then(function (base) {
+    it.thumb = makeThumb(base); renderItem(it);
+    var cloud = cloudEnabled()
+      ? cloudOcr(prepFull(base, 1800, "gray")).then(function (t) { text += "\n" + t; }, function () { info.cloud = "fail"; })
+      : Promise.resolve();
+    return cloud.then(function () {
+      res = analyzeScanText(text);
+      if (res && res.complete) { return; }
+      return withOcr("id", function (w) {
+        var cvs = {};
+        function cvOf(mode) { return cvs[mode] || (cvs[mode] = prepFull(base, 1600, mode)); }
+        function step(psm, mode) { return function () { return readCv(w, cvOf(mode), psm).then(function (t) { text += "\n" + t; res = analyzeScanText(text); }); }; }
+        return runSteps([step("6", "gray"), step("11", "gray"), step("6", "adapt")], function () { return !!(res && res.complete); });
+      });
+    });
+  }).then(function () {
+    if (res) {
+      it.type = res.type;
+      if (res.type === "id") { it.idv = idFormat(res.idv); it.name = res.name || ""; }
+      else { it.plate = res.plate; }
+    }
+    it.state = res ? "done" : "fail";
+  }, function () { it.state = "fail"; }).then(function () { renderItem(it); update(); });
+}
+
+// อ่านรูปที่ยังรอคิวทีละรูป
+function runBatch() {
+  batch.chain = batch.chain.then(function next() {
+    var it = null;
+    for (var i = 0; i < batch.items.length; i++) { if (batch.items[i].state === "wait") { it = batch.items[i]; break; } }
+    if (!it) { $("batchStatus").textContent = batch.items.length ? "✓ อ่านครบแล้ว ตรวจกับรูปอีกครั้ง แก้ในช่องได้" : ""; return; }
+    var left = batch.items.filter(function (x) { return x.state === "wait" || x.state === "read"; }).length;
+    $("batchStatus").textContent = "กำลังอ่านรูป... (เหลือ " + left + " รูป)";
+    return readBatchItem(it).then(next);
+  });
+}
+
+function addBatchFiles(files) {
+  var arr = Array.prototype.slice.call(files || []);
+  if (!arr.length) { return; }
+  if (arr.length > BATCH_MAX) { toast("เลือกได้ครั้งละ " + BATCH_MAX + " รูป ใช้ " + BATCH_MAX + " รูปแรก"); arr = arr.slice(0, BATCH_MAX); }
+  arr.forEach(function (f) {
+    var it = { n: ++batch.seq, file: f, state: "wait", type: "", name: "", idv: "", plate: "", on: true, thumb: "", el: document.createElement("div") };
+    it.el.className = "bitem";
+    batch.items.push(it);
+    $("batchList").appendChild(it.el);
+    renderItem(it);
+  });
+  update();
+  loadOcr();   // เตรียมตัวอ่านในเครื่องไว้เผื่อ Google อ่านไม่ได้
+  runBatch();
+}
+
+function clearBatch() {
+  batch.items = []; batch.chain = Promise.resolve();
+  $("batchList").innerHTML = "";
+  $("batchStatus").textContent = "";
+  drawBatchSummary();
+}
+
+$("batchFile").addEventListener("change", function () { addBatchFiles(this.files); this.value = ""; });
+$("batchClear").onclick = function () {
+  if (!batch.items.length) { return; }
+  if (confirm("ล้างผลสแกนหลายรูปทั้งหมด?")) { clearBatch(); update(); }
+};
+$("batchCopyAll").onclick = function () {
+  var lines = batch.items.filter(function (it) { return it.state === "done"; }).map(itemLine).filter(Boolean);
+  if (!lines.length) { toast("ยังไม่มีข้อมูลให้คัดลอก"); return; }
+  copyText(lines.join("\n"), this);
+};
+// (อ่านรูปที่ค้างอยู่ต่อได้ถ้าลบรายการระหว่างอ่าน — ข้ามรายการที่ถูกลบ)
+
 // ---------- สลับ บัตร / ทะเบียน (แสดงทีละใบ ไม่ต้องเลื่อนผ่านอีกใบ) ----------
 var scanKindNow = "id";
-try { if (localStorage.getItem("scanKind") === "pl") { scanKindNow = "pl"; } } catch (e) {}
+try { var sk0 = localStorage.getItem("scanKind"); if (sk0 === "pl" || sk0 === "batch") { scanKindNow = sk0; } } catch (e) {}
 function showScanKind(k) {
   scanKindNow = k;
   $("cardId").style.display = (k === "id") ? "" : "none";
   $("cardPl").style.display = (k === "pl") ? "" : "none";
+  $("cardBatch").style.display = (k === "batch") ? "" : "none";
   $("chipId").classList.toggle("on", k === "id");
   $("chipPl").classList.toggle("on", k === "pl");
+  $("chipBatch").classList.toggle("on", k === "batch");
   try { localStorage.setItem("scanKind", k); } catch (e) {}
-  if (scan[k].base) { fitView(k); }
+  if (scan[k] && scan[k].base) { fitView(k); }
 }
 $("chipId").onclick = function () { showScanKind("id"); window.scrollTo(0, 0); };
 $("chipPl").onclick = function () { showScanKind("pl"); window.scrollTo(0, 0); };
+$("chipBatch").onclick = function () { showScanKind("batch"); window.scrollTo(0, 0); };
 showScanKind(scanKindNow);
 window.addEventListener("resize", function () { fitView("id"); fitView("pl"); });
 $("idNum").addEventListener("input", function () { $("idAlts").innerHTML = ""; drawIdCheck(); update(); });
@@ -3682,6 +3995,7 @@ function clearScan() {
   $("idAlts").innerHTML = "";
   $("plNum").value = "";
   $("plAlts").innerHTML = "";
+  clearBatch();
   drawIdCheck();
   drawPlateCheck();
   update();
@@ -3693,6 +4007,17 @@ function buildMessage6() {
   if (d) { lines.push(P6_INDENT + "เลขบัตรประชาชน " + idFormat(d)); }
   var pt = plateText();
   if (pt) { lines.push(P6_INDENT + "ทะเบียนรถ " + pt); }
+  // รายการจากสแกนหลายรูป (ที่ติ๊ก "ส่ง" ไว้)
+  batch.items.forEach(function (it) {
+    if (!itemSendable(it)) { return; }
+    if (it.type === "id") {
+      if (it.name.trim()) { lines.push(P6_INDENT + "ชื่อ-สกุล " + it.name.trim()); }
+      var bd = idDigits(it.idv);
+      if (bd) { lines.push(P6_INDENT + "เลขบัตรประชาชน " + idFormat(bd)); }
+    } else {
+      lines.push(P6_INDENT + "ทะเบียนรถ " + it.plate.trim().replace(/\s+/g, " "));
+    }
+  });
   if (lines.length === 2) { lines.push(P6_INDENT + "…"); }
   return lines.join("\n");
 }
@@ -3700,9 +4025,14 @@ function buildMessage6() {
 function checkForm6() {
   var d = idDigits($("idNum").value);
   var pt = plateText();
-  if (!d && !pt) { toast("สแกนหรือพิมพ์ เลขบัตร หรือ ทะเบียนรถ อย่างน้อย 1 อย่าง"); return false; }
+  var bsend = batch.items.filter(itemSendable);
+  if (!d && !pt && !bsend.length) { toast("สแกนหรือพิมพ์ เลขบัตร หรือ ทะเบียนรถ อย่างน้อย 1 อย่าง"); return false; }
   if (d && !idValid(d)) {
     return confirm("เลขบัตร " + idFormat(d) + " ไม่ถูกต้องตามสูตรตรวจ (อาจอ่านผิด)\n\nยังต้องการส่งต่อไหม?");
+  }
+  var badIds = bsend.filter(function (it) { var bd = idDigits(it.idv); return it.type === "id" && bd && !idValid(bd); });
+  if (badIds.length) {
+    return confirm("มีเลขบัตร " + badIds.length + " รายการที่ไม่ถูกต้องตามสูตรตรวจ (อาจอ่านผิด)\n\nยังต้องการส่งต่อไหม?");
   }
   return true;
 }
@@ -4355,7 +4685,7 @@ for (var fk in FOLD_IDS) { setFold(fk, !!foldState[fk]); }
 
 // ================== เลขเวอร์ชัน ==================
 // แก้ไฟล์ครั้งไหน ให้เปลี่ยนตรงนี้ จะได้รู้ว่าอัปโหลดตัวใหม่สำเร็จ
-var APP_VERSION = "9 ธ.ค. 69 · รุ่นที่ 55";
+var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 56";
 $("ver").textContent = "เวอร์ชัน " + APP_VERSION;
 
 // ================== เริ่มต้น ==================
