@@ -690,6 +690,10 @@ input[type=datetime-local]{width:100%;background:var(--field);color:var(--tx);bo
 <div class="c" id="cardBatch" style="display:none">
   <div class="l" style="margin-top:0;font-size:18px">📚 สแกนหลายรูปพร้อมกัน <i>เลือกได้ครั้งละหลายรูป แยกเป็นบัตรกับป้าย</i></div>
   <p class="hint" id="batchStatus" style="margin:6px 0 0"></p>
+  <label id="autoDelRow" style="display:flex;align-items:center;gap:8px;margin:8px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--field);font-size:15px;cursor:pointer">
+    <input type="checkbox" id="autoDel" style="width:22px;height:22px;flex:none">
+    <span>🧹 คัดลอกแล้ว <b>ลบรูปนั้นออกทันที</b> <i style="color:var(--mu);font-style:normal;font-size:13px">(ปิด = คัดลอกแล้วข้อมูลยังอยู่)</i></span>
+  </label>
 
   <div class="bsec">
     <div class="bsecHead"><b>🪪 บัตรประชาชน</b><span id="cntId" class="hint" style="margin:0"></span></div>
@@ -3864,6 +3868,19 @@ function drawBatchSummary() {
   $("cntPl").textContent = pls ? pls + " รูป" : "";
 }
 
+function removeBatchItem(it) {
+  batch.items = batch.items.filter(function (x) { return x !== it; });
+  if (it.el && it.el.parentNode) { it.el.parentNode.removeChild(it.el); }
+  drawBatchSummary(); update();
+}
+// ตัวเลือก "คัดลอกแล้วลบรูปนั้นออก" (จำค่าไว้ในเครื่อง)
+function autoDelOn() { var c = $("autoDel"); return !!(c && c.checked); }
+(function () {
+  var c = $("autoDel"); if (!c) { return; }
+  try { c.checked = localStorage.getItem("autoDel") === "1"; } catch (e) {}
+  c.onchange = function () { try { localStorage.setItem("autoDel", c.checked ? "1" : "0"); } catch (e) {} };
+})();
+
 function renderItem(it) {
   var el = it.el;
   el.innerHTML = "";
@@ -3910,6 +3927,8 @@ function renderItem(it) {
         it.cpd[key] = true;
         if (key === "all" && it.type === "id") { it.cpd.name = true; it.cpd.id = true; }
         if (key === "all" && it.type === "pl") { it.cpd.pl = true; }
+        var full = it.cpd.all || (it.type === "id" && it.cpd.name && it.cpd.id) || (it.type === "pl" && it.cpd.pl);
+        if (full && autoDelOn()) { setTimeout(function () { removeBatchItem(it); }, 900); return; }
         setTimeout(function () { paints.forEach(function (f) { f(); }); drawBadge(); }, 1600);
       });
     };
@@ -4047,11 +4066,7 @@ function renderItem(it) {
   drawBadge();
   var del = document.createElement("button");
   del.className = "btn"; del.textContent = "✕ ลบ";
-  del.onclick = function () {
-    batch.items = batch.items.filter(function (x) { return x !== it; });
-    if (it.el.parentNode) { it.el.parentNode.removeChild(it.el); }
-    drawBatchSummary(); update();
-  };
+  del.onclick = function () { removeBatchItem(it); };
   var actDel = body.querySelector(".bact");
   if (actDel) { actDel.appendChild(del); } else { var a2 = document.createElement("div"); a2.className = "bact"; a2.appendChild(del); body.appendChild(a2); }
   drawBatchSummary();
@@ -4355,6 +4370,7 @@ $("batchCopyAll").onclick = function () {
   if (!lines.length) { toast("ยังไม่มีข้อมูลให้คัดลอก"); return; }
   copyText(lines.join("\n"), this, function () {
     done.forEach(function (it) { it.cpd = { all: true, name: true, id: true, pl: true }; });
+    if (autoDelOn()) { setTimeout(function () { done.forEach(removeBatchItem); }, 900); return; }
     setTimeout(function () { done.forEach(function (it) { renderItem(it); }); }, 1600);
   });
 };
@@ -5086,7 +5102,7 @@ for (var fk in FOLD_IDS) { setFold(fk, !!foldState[fk]); }
 
 // ================== เลขเวอร์ชัน ==================
 // แก้ไฟล์ครั้งไหน ให้เปลี่ยนตรงนี้ จะได้รู้ว่าอัปโหลดตัวใหม่สำเร็จ
-var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 65";
+var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 66";
 $("ver").textContent = "เวอร์ชัน " + APP_VERSION;
 
 // ================== เริ่มต้น ==================
