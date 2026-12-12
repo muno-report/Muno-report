@@ -692,7 +692,7 @@ input[type=datetime-local]{width:100%;background:var(--field);color:var(--tx);bo
   <p class="hint" id="batchStatus" style="margin:6px 0 0"></p>
   <label id="autoDelRow" style="display:flex;align-items:center;gap:8px;margin:8px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--field);font-size:15px;cursor:pointer">
     <input type="checkbox" id="autoDel" style="width:22px;height:22px;flex:none">
-    <span>🧹 คัดลอกแล้ว <b>ลบรูปนั้นออกทันที</b> <i style="color:var(--mu);font-style:normal;font-size:13px">(ปิด = คัดลอกแล้วข้อมูลยังอยู่)</i></span>
+    <span>🧹 กดคัดลอกแล้ว <b>ลบรูปนั้นออกทันที</b> <i style="color:var(--mu);font-style:normal;font-size:13px">(ปิด = คัดลอกแล้วข้อมูลยังอยู่)</i></span>
   </label>
 
   <div class="bsec">
@@ -3927,8 +3927,7 @@ function renderItem(it) {
         it.cpd[key] = true;
         if (key === "all" && it.type === "id") { it.cpd.name = true; it.cpd.id = true; }
         if (key === "all" && it.type === "pl") { it.cpd.pl = true; }
-        var full = it.cpd.all || (it.type === "id" && it.cpd.name && it.cpd.id) || (it.type === "pl" && it.cpd.pl);
-        if (full && autoDelOn()) { setTimeout(function () { removeBatchItem(it); }, 900); return; }
+        if (autoDelOn()) { setTimeout(function () { removeBatchItem(it); }, 900); return; }
         setTimeout(function () { paints.forEach(function (f) { f(); }); drawBadge(); }, 1600);
       });
     };
@@ -4047,10 +4046,10 @@ function renderItem(it) {
         b.onclick = function () { it.type = x[1]; it.state = "done"; renderItem(it); update(); };
         act.appendChild(b);
       });
-    } else {
+    } else if (it.type === "pl") {
       var cp = document.createElement("button");
       cp.className = "btn";
-      copyBtn(cp, it.type === "id" ? " ทั้งหมด" : " คัดลอก", "all", function () { return itemLine(it); }, "📋");
+      copyBtn(cp, " คัดลอก", "all", function () { return itemLine(it); }, "📋");
       act.appendChild(cp);
     }
     var cr = document.createElement("button");
@@ -5102,7 +5101,7 @@ for (var fk in FOLD_IDS) { setFold(fk, !!foldState[fk]); }
 
 // ================== เลขเวอร์ชัน ==================
 // แก้ไฟล์ครั้งไหน ให้เปลี่ยนตรงนี้ จะได้รู้ว่าอัปโหลดตัวใหม่สำเร็จ
-var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 66";
+var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 67";
 $("ver").textContent = "เวอร์ชัน " + APP_VERSION;
 
 // ================== เริ่มต้น ==================
