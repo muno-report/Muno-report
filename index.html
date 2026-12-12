@@ -4022,6 +4022,77 @@ function renderItem(it) {
   drawBatchSummary();
 }
 
+// จำกัดจำนวนงานที่ส่งให้ Google พร้อมกัน (กันช้า/ล้นเมื่ออ่านหลายรูป)
+var cloudActive = 0, cloudWait = [], CLOUD_MAX = 6;
+function cloudLimited(mk, info, skip) {
+  return new Promise(function (ok) {
+    function go() {
+      if (skip && skip()) { ok(""); return; }
+      cloudActive++;
+      var cv; try { cv = mk(); } catch (e) { cloudActive--; ok(""); next(); return; }
+      cloudOcr(cv).then(function (t) { cloudActive--; ok(t); next(); }, function () { cloudActive--; if (info) { info.cloud = "fail"; } ok(""); next(); });
+    }
+    function next() { var w = cloudWait.shift(); if (w) { w(); } }
+    if (cloudActive < CLOUD_MAX) { go(); } else { cloudWait.push(go); }
+  });
+}
+
+// ตรวจหากรอบป้ายทะเบียน: ปื้นสว่าง สีจาง รูปสี่เหลี่ยม ใหญ่สุด
+function detectPlateBox(base) {
+  var S = 160 / Math.max(base.width, base.height);
+  var w = Math.max(8, Math.round(base.width * S)), h = Math.max(8, Math.round(base.height * S));
+  var c = document.createElement("canvas"); c.width = w; c.height = h;
+  var x = c.getContext("2d"); x.drawImage(base, 0, 0, w, h);
+  var d = x.getImageData(0, 0, w, h).data, n = w * h, i, lum = new Float32Array(n), sat = new Float32Array(n);
+  for (i = 0; i < n; i++) {
+    var r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2];
+    lum[i] = 0.299 * r + 0.587 * g + 0.114 * b; sat[i] = Math.max(r, g, b) - Math.min(r, g, b);
+  }
+  // เกณฑ์ความสว่าง = เปอร์เซ็นไทล์ที่ 70 ของภาพ (ปรับตามแสง)
+  var sorted = Array.prototype.slice.call(lum).sort(function (a, b) { return a - b; });
+  var thr = Math.max(120, sorted[Math.floor(n * 0.7)] * 0.9);
+  var m = new Uint8Array(n);
+  for (i = 0; i < n; i++) { m[i] = (lum[i] > thr && sat[i] < 70) ? 1 : 0; }
+  function morph(src, grow) {
+    var out = new Uint8Array(n), yy, xx, dy, dx;
+    for (yy = 0; yy < h; yy++) for (xx = 0; xx < w; xx++) {
+      var v = grow ? 0 : 1;
+      for (dy = -1; dy <= 1; dy++) for (dx = -1; dx <= 1; dx++) {
+        var ny = yy + dy, nx = xx + dx, s = (ny < 0 || nx < 0 || ny >= h || nx >= w) ? 0 : src[ny * w + nx];
+        if (grow) { if (s) { v = 1; } } else { if (!s) { v = 0; } }
+      }
+      out[yy * w + xx] = v;
+    }
+    return out;
+  }
+  var k; for (k = 0; k < 2; k++) { m = morph(m, false); } for (k = 0; k < 2; k++) { m = morph(m, true); }   // เปิด: ตัดจุดเล็กๆ ของพื้นถนน
+  for (k = 0; k < 3; k++) { m = morph(m, true); } for (k = 0; k < 3; k++) { m = morph(m, false); }   // ปิด: อุดตัวอักษรบนป้าย
+  var seen = new Uint8Array(n), best = null, st = [];
+  for (i = 0; i < n; i++) {
+    if (!m[i] || seen[i]) { continue; }
+    var minx = w, miny = h, maxx = 0, maxy = 0, cnt = 0; st.length = 0; st.push(i); seen[i] = 1;
+    while (st.length) {
+      var p = st.pop(), py = (p / w) | 0, px = p - py * w; cnt++;
+      if (px < minx) { minx = px; } if (px > maxx) { maxx = px; } if (py < miny) { miny = py; } if (py > maxy) { maxy = py; }
+      if (px > 0 && m[p - 1] && !seen[p - 1]) { seen[p - 1] = 1; st.push(p - 1); }
+      if (px < w - 1 && m[p + 1] && !seen[p + 1]) { seen[p + 1] = 1; st.push(p + 1); }
+      if (py > 0 && m[p - w] && !seen[p - w]) { seen[p - w] = 1; st.push(p - w); }
+      if (py < h - 1 && m[p + w] && !seen[p + w]) { seen[p + w] = 1; st.push(p + w); }
+    }
+    var bw = maxx - minx + 1, bh = maxy - miny + 1, fill = cnt / (bw * bh), ar = bw / bh;
+    if (cnt < n * 0.03 || cnt > n * 0.7 || fill < 0.5 || ar < 0.7 || ar > 2.6) { continue; }
+    var touch = (minx === 0 ? 1 : 0) + (miny === 0 ? 1 : 0) + (maxx === w - 1 ? 1 : 0) + (maxy === h - 1 ? 1 : 0);
+    if (touch >= 3) { continue; }
+    var sc = cnt * fill;
+    if (!best || sc > best.sc) { best = { sc: sc, x: minx, y: miny, w: bw, h: bh }; }
+  }
+  if (!best) { return null; }
+  var mx = best.w * 0.08, my = best.h * 0.08;
+  var x0 = Math.max(0, best.x - mx), y0 = Math.max(0, best.y - my);
+  var x1 = Math.min(w, best.x + best.w + mx), y1 = Math.min(h, best.y + best.h + my);
+  return { x: x0 / w, y: y0 / h, w: (x1 - x0) / w, h: (y1 - y0) / h };
+}
+
 // ตัดภาพตามสัดส่วน {x,y,w,h} (0-1)
 function cropFrac(base, c) {
   var sx = Math.round(c.x * base.width), sy = Math.round(c.y * base.height);
@@ -4090,38 +4161,76 @@ function openCrop(it) {
 
 function readBatchItem(it) {
   it.state = "read"; renderItem(it);
-  var text = "", info = {}, res = null, texts = [];
+  var text = "", info = {}, res = null, texts = [], votes = {};
+  function topVote() {
+    var bk = null; for (var k in votes) { if (!bk || votes[k].n > votes[bk].n) { bk = k; } } return bk;
+  }
   return fileToCanvas(it.file).then(function (base0) {
     var base = it.crop ? cropFrac(base0, it.crop) : base0;
     it.thumb = makeThumb(base); renderItem(it);
     // ส่งให้ Google อ่าน 2 มุมพร้อมกัน (ภาพขาวดำคมชัด + ภาพสีต้นฉบับ) · รอบแรกผ่านก็จบเลย ไม่รอรอบสอง
-    function cloudPass(mk) {
-      return new Promise(function (ok) {
-        var cv; try { cv = mk(); } catch (e) { ok(""); return; }
-        cloudOcr(cv).then(ok, function () { info.cloud = "fail"; ok(""); });
+    // ผลโหวตของทะเบียน: ตัวอักษร+เลข เหมือนกันจากการอ่านต่างมุม = น่าเชื่อถือ
+    function tryNow() { res = analyzeScanText(text, it.kind); return !!(res && res.complete); }
+    function plKey(pl) { var m = String(pl || "").match(/^(\d?[ก-ฮ]{1,3}) ?(\d{1,4})/); return m ? m[1] + " " + m[2] : ""; }
+    function addText(t) {
+      text += "\n" + t; texts.push(t);
+      if (it.kind === "pl") {
+        var a = analyzeScanText(t, "pl");
+        var k = a && a.plate ? plKey(a.plate) : "";
+        if (k && a.complete) { var v = votes[k] || (votes[k] = { n: 0, best: a.plate }); v.n++; if (a.plate.length > v.best.length) { v.best = a.plate; } }
+      }
+    }
+    function consensus() { var k = topVote(); return !!k && votes[k].n >= 2; }
+    function enough() { return it.kind === "pl" ? consensus() : tryNow(); }
+    function cloudPass(mk) { return cloudLimited(mk, info); }
+    function tilesFor() {
+      var T = [];
+      if (it.kind === "pl") { var bx = null; try { bx = detectPlateBox(base); } catch (e) {} if (bx) { T.push(bx); } }
+      T.push({ x: 0.2, y: 0.2, w: 0.6, h: 0.6 }, { x: 0, y: 0, w: 0.62, h: 0.62 }, { x: 0.38, y: 0, w: 0.62, h: 0.62 },
+             { x: 0, y: 0.38, w: 0.62, h: 0.62 }, { x: 0.38, y: 0.38, w: 0.62, h: 0.62 });
+      return T.map(function (c) { return function () { return prepRaw(cropFrac(base, c), 1800); }; });
+    }
+    // ส่งหลายภาพพร้อมกัน หยุดเมื่อได้คำตอบที่เชื่อถือได้ (ภาพที่ยังไม่ได้ส่งจะถูกข้าม)
+    function runUntil(makers) {
+      return new Promise(function (resolve) {
+        var left = makers.length, fin = false;
+        if (!left) { resolve(); return; }
+        makers.forEach(function (mk) {
+          cloudLimited(mk, info, function () { return fin; }).then(function (t) {
+            if (fin) { return; }
+            if (t) { addText(t); }
+            if (enough() || --left === 0) { fin = true; resolve(); }
+          });
+        });
       });
     }
-    function tryNow() { res = analyzeScanText(text, it.kind); return !!(res && res.complete); }
     var cloud;
     if (cloudEnabled()) {
       var pA = cloudPass(function () { return prepFull(base, 1800, "gray"); });
       var pB = cloudPass(function () { return prepRaw(base, 2000); });
       cloud = pA.then(function (t) {
-        text += "\n" + t; texts.push(t);
-        if (tryNow()) { return; }
+        addText(t);
+        if (it.kind === "id" && tryNow()) { return; }
         return pB.then(function (t2) {
-          text += "\n" + t2; texts.push(t2);
-          if (tryNow()) { return; }
-          if (info.cloud === "fail") { return; }
-          // รอบสาม: ภาพปรับความต่างแบบ adaptive (กรณีแสงสะท้อน/เงา)
-          return cloudPass(function () { return prepFull(base, 1800, "adapt"); }).then(function (t3) { text += "\n" + t3; texts.push(t3); tryNow(); });
+          addText(t2);
+          if (enough()) { return; }
+          if (info.cloud === "fail" && !texts.join("").trim()) { return; }
+          // ยังไม่น่าเชื่อถือ: ลองตัดภาพเป็นส่วนๆ (รวมกรอบป้ายที่ตรวจเจอ) ให้ Google อ่านใกล้ขึ้น แล้วโหวต
+          return runUntil(tilesFor().concat([function () { return prepFull(base, 1800, "adapt"); }]));
         });
       });
     } else { cloud = Promise.resolve(); }
     return cloud.then(function () {
       if (!cloudEnabled()) { tryNow(); }
+      if (it.kind === "pl") {
+        var tk = topVote();
+        if (tk && votes[tk].n >= 2) { res = { plate: votes[tk].best, complete: true, voted: votes[tk].n }; }
+        else if (!res || !res.complete) { tryNow(); }
+      }
     }).then(function () {
-      if (res && res.complete) { return; }
+      if (res && res.complete && (it.kind === "id" || res.voted)) { return; }
+      if (res && res.complete && !cloudEnabled()) { /* ใช้ตัวอ่านในเครื่องต่อด้านล่าง */ }
+      if (res && res.complete && it.kind === "pl" && cloudEnabled() && info.cloud !== "fail") { return; }
       return withOcr("id", function (w) {
         var cvs = {};
         function cvOf(mode) { return cvs[mode] || (cvs[mode] = prepFull(base, 1600, mode)); }
@@ -4142,7 +4251,10 @@ function readBatchItem(it) {
         it.plate = res.plate;
         // ผลที่แต่ละรอบอ่านได้ (ไม่ซ้ำ) เก็บไว้เป็นตัวเลือก
         it.cands = [];
+        var ks = Object.keys(votes).sort(function (x, y) { return votes[y].n - votes[x].n; });
+        ks.forEach(function (k) { var w = votes[k].best; if (w !== it.plate && it.cands.indexOf(w) < 0) { it.cands.push(w); } });
         texts.forEach(function (t) { var a = analyzeScanText(t, "pl"); if (a && a.plate && a.plate !== it.plate && it.cands.indexOf(a.plate) < 0) { it.cands.push(a.plate); } });
+        it.voted = res.voted || 0;
       }
     }
     it.state = (res && (res.complete || res.idv || res.plate)) ? "done" : "fail";
@@ -4936,7 +5048,7 @@ for (var fk in FOLD_IDS) { setFold(fk, !!foldState[fk]); }
 
 // ================== เลขเวอร์ชัน ==================
 // แก้ไฟล์ครั้งไหน ให้เปลี่ยนตรงนี้ จะได้รู้ว่าอัปโหลดตัวใหม่สำเร็จ
-var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 63";
+var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 64";
 $("ver").textContent = "เวอร์ชัน " + APP_VERSION;
 
 // ================== เริ่มต้น ==================
