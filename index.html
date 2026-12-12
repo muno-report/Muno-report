@@ -2805,8 +2805,9 @@ function drawPlateCheck() {
 }
 
 // ---------- ปุ่มคัดลอก ----------
-function copyText(text, btn) {
+function copyText(text, btn, cb) {
   function ok() {
+    if (cb) { try { cb(); } catch (e) {} }
     var old = btn.getAttribute("data-label") || btn.textContent;
     btn.setAttribute("data-label", old);
     btn.textContent = "✓ คัดลอกแล้ว";
@@ -3880,6 +3881,39 @@ function renderItem(it) {
   tag.textContent = it.state === "wait" ? "⏳ รอคิว..." : it.state === "read" ? "🔍 กำลังอ่าน..." :
                     it.state === "fail" ? "❓ อ่านไม่ได้ (พิมพ์เองได้)" : "รูปที่ " + it.n;
   head.appendChild(tag);
+  var cmark = document.createElement("span");
+  cmark.style.cssText = "color:var(--ok);font-size:13px;font-weight:700;margin-left:6px";
+  head.appendChild(cmark);
+  it.cpd = it.cpd || {};
+  var paints = [];
+  function drawBadge() {
+    var c = it.cpd, txt = "";
+    if (c.all || (it.type === "id" && c.name && c.id) || (it.type === "pl" && c.pl)) { txt = "✓ คัดลอกแล้ว"; }
+    else if (c.name) { txt = "✓ คัดลอกชื่อแล้ว"; }
+    else if (c.id) { txt = "✓ คัดลอกเลขแล้ว"; }
+    cmark.textContent = txt;
+    el.style.borderColor = txt === "✓ คัดลอกแล้ว" ? "var(--ok)" : "";
+  }
+  function resetCpd() { it.cpd = {}; paints.forEach(function (f) { f(); }); drawBadge(); }
+  // ปุ่มคัดลอก: คัดลอกแล้วจะเป็นสีเขียวและมีเครื่องหมาย ✓ ค้างไว้ จนกว่าจะแก้ข้อมูล
+  function copyBtn(btn, base, key, getText, emoji) {
+    function paint() {
+      var c = !!it.cpd[key];
+      btn.textContent = (c ? "✓ " : emoji) + base;
+      btn.style.borderColor = c ? "var(--ok)" : "";
+      btn.style.color = c ? "var(--ok)" : "";
+    }
+    paints.push(paint); paint();
+    btn.onclick = function () {
+      var t = getText(); if (!t) { toast("ยังไม่มีข้อมูล"); return; }
+      copyText(t, btn, function () {
+        it.cpd[key] = true;
+        if (key === "all" && it.type === "id") { it.cpd.name = true; it.cpd.id = true; }
+        if (key === "all" && it.type === "pl") { it.cpd.pl = true; }
+        setTimeout(function () { paints.forEach(function (f) { f(); }); drawBadge(); }, 1600);
+      });
+    };
+  }
   var lab = document.createElement("label");
   var cb = document.createElement("input");
   cb.type = "checkbox"; cb.checked = it.on;
@@ -3895,13 +3929,13 @@ function renderItem(it) {
     inp.type = "text"; inp.className = "bin"; inp.value = val; inp.placeholder = ph;
     inp.style.flex = "1"; inp.style.minWidth = "0"; inp.style.fontSize = "14px"; inp.style.paddingLeft = "8px"; inp.style.paddingRight = "4px";
     inp.setAttribute("autocomplete", "off");
-    inp.oninput = function () { onInput(inp.value); };
+    inp.oninput = function () { resetCpd(); onInput(inp.value); };
     row.appendChild(inp);
     if (getCopy) {
       var cb2 = document.createElement("button");
-      cb2.className = "btn"; cb2.textContent = "📋" + label;
+      cb2.className = "btn";
       cb2.style.cssText = "white-space:nowrap;flex:none;padding:0 8px;font-size:12px;min-height:0;width:auto";
-      cb2.onclick = function () { var t = getCopy(); if (!t) { toast("ยังไม่มีข้อมูล"); return; } copyText(t, cb2); };
+      copyBtn(cb2, label, label === "ชื่อ" ? "name" : "id", getCopy, "📋");
       row.appendChild(cb2);
     }
     body.appendChild(row);
@@ -3948,7 +3982,7 @@ function renderItem(it) {
         var b = document.createElement("button");
         b.className = "btn"; b.textContent = w;
         b.style.cssText = "font-size:12px;padding:4px 7px;min-height:0;width:auto";
-        b.onclick = function () { it.plate = w; renderItem(it); update(); };
+        b.onclick = function () { it.plate = w; it.cpd = {}; renderItem(it); update(); };
         altBox.appendChild(b);
       });
       return;
@@ -3964,7 +3998,7 @@ function renderItem(it) {
       var b = document.createElement("button");
       b.className = "btn"; b.textContent = idFormat(w);
       b.style.cssText = "font-size:12px;padding:4px 7px;min-height:0;width:auto";
-      b.onclick = function () { it.idv = idFormat(w); it.note = ""; renderItem(it); update(); };
+      b.onclick = function () { it.idv = idFormat(w); it.note = ""; it.cpd = {}; renderItem(it); update(); };
       altBox.appendChild(b);
     });
   }
@@ -3996,8 +4030,8 @@ function renderItem(it) {
       });
     } else {
       var cp = document.createElement("button");
-      cp.className = "btn"; cp.textContent = it.type === "id" ? "📋 ทั้งหมด" : "📋 คัดลอก";
-      cp.onclick = function () { var t = itemLine(it); if (!t) { toast("ยังไม่มีข้อมูล"); return; } copyText(t, cp); };
+      cp.className = "btn";
+      copyBtn(cp, it.type === "id" ? " ทั้งหมด" : " คัดลอก", "all", function () { return itemLine(it); }, "📋");
       act.appendChild(cp);
     }
     var cr = document.createElement("button");
@@ -4006,10 +4040,11 @@ function renderItem(it) {
     act.appendChild(cr);
     var re = document.createElement("button");
     re.className = "btn"; re.textContent = "↻ อ่านใหม่";
-    re.onclick = function () { it.crop = null; it.state = "wait"; it.name = ""; it.idv = ""; it.plate = ""; renderItem(it); update(); runBatch(); };
+    re.onclick = function () { it.cpd = {}; it.crop = null; it.state = "wait"; it.name = ""; it.idv = ""; it.plate = ""; renderItem(it); update(); runBatch(); };
     act.appendChild(re);
     body.appendChild(act);
   }
+  drawBadge();
   var del = document.createElement("button");
   del.className = "btn"; del.textContent = "✕ ลบ";
   del.onclick = function () {
@@ -4137,7 +4172,7 @@ function openCrop(it) {
       var x0 = Math.min(r0.x0, r0.x1), x1 = Math.max(r0.x0, r0.x1), y0 = Math.min(r0.y0, r0.y1), y1 = Math.max(r0.y0, r0.y1);
       x0 = Math.max(x0, rc.left); x1 = Math.min(x1, rc.right); y0 = Math.max(y0, rc.top); y1 = Math.min(y1, rc.bottom);
       if (x1 - x0 < 20 || y1 - y0 < 20) { hint.textContent = "⚠️ กรอบเล็กเกินไป ลากใหม่"; return; }
-      it.crop = { x: (x0 - rc.left) / rc.width, y: (y0 - rc.top) / rc.height, w: (x1 - x0) / rc.width, h: (y1 - y0) / rc.height };
+      it.cpd = {}; it.crop = { x: (x0 - rc.left) / rc.width, y: (y0 - rc.top) / rc.height, w: (x1 - x0) / rc.width, h: (y1 - y0) / rc.height };
       close();
       it.state = "wait"; it.name = ""; it.idv = ""; it.plate = ""; renderItem(it); update(); runBatch();
     }, true));
@@ -4318,7 +4353,10 @@ $("batchCopyAll").onclick = function () {
   var done = batch.items.filter(function (it) { return it.state === "done"; });
   var lines = done.filter(function (it) { return it.kind === "id"; }).concat(done.filter(function (it) { return it.kind === "pl"; })).map(itemLine).filter(Boolean);
   if (!lines.length) { toast("ยังไม่มีข้อมูลให้คัดลอก"); return; }
-  copyText(lines.join("\n"), this);
+  copyText(lines.join("\n"), this, function () {
+    done.forEach(function (it) { it.cpd = { all: true, name: true, id: true, pl: true }; });
+    setTimeout(function () { done.forEach(function (it) { renderItem(it); }); }, 1600);
+  });
 };
 // (อ่านรูปที่ค้างอยู่ต่อได้ถ้าลบรายการระหว่างอ่าน — ข้ามรายการที่ถูกลบ)
 
@@ -5048,7 +5086,7 @@ for (var fk in FOLD_IDS) { setFold(fk, !!foldState[fk]); }
 
 // ================== เลขเวอร์ชัน ==================
 // แก้ไฟล์ครั้งไหน ให้เปลี่ยนตรงนี้ จะได้รู้ว่าอัปโหลดตัวใหม่สำเร็จ
-var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 64";
+var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 65";
 $("ver").textContent = "เวอร์ชัน " + APP_VERSION;
 
 // ================== เริ่มต้น ==================
