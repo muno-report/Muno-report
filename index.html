@@ -4000,9 +4000,13 @@ function renderItem(it) {
       cp.onclick = function () { var t = itemLine(it); if (!t) { toast("ยังไม่มีข้อมูล"); return; } copyText(t, cp); };
       act.appendChild(cp);
     }
+    var cr = document.createElement("button");
+    cr.className = "btn"; cr.textContent = "✂️ ตัดกรอบ";
+    cr.onclick = function () { openCrop(it); };
+    act.appendChild(cr);
     var re = document.createElement("button");
     re.className = "btn"; re.textContent = "↻ อ่านใหม่";
-    re.onclick = function () { it.state = "wait"; it.name = ""; it.idv = ""; it.plate = ""; renderItem(it); update(); runBatch(); };
+    re.onclick = function () { it.crop = null; it.state = "wait"; it.name = ""; it.idv = ""; it.plate = ""; renderItem(it); update(); runBatch(); };
     act.appendChild(re);
     body.appendChild(act);
   }
@@ -4018,10 +4022,77 @@ function renderItem(it) {
   drawBatchSummary();
 }
 
+// ตัดภาพตามสัดส่วน {x,y,w,h} (0-1)
+function cropFrac(base, c) {
+  var sx = Math.round(c.x * base.width), sy = Math.round(c.y * base.height);
+  var sw = Math.max(8, Math.round(c.w * base.width)), sh = Math.max(8, Math.round(c.h * base.height));
+  var cv = newCanvas(sw, sh);
+  cv.getContext("2d").drawImage(base, sx, sy, sw, sh, 0, 0, sw, sh);
+  return cv;
+}
+
+// หน้าต่างลากกรอบครอบเฉพาะเลข/ป้าย แล้วอ่านเฉพาะในกรอบ (แม่นกว่าอ่านทั้งภาพมาก)
+function openCrop(it) {
+  fileToCanvas(it.file).then(function (base) {
+    var ov = document.createElement("div");
+    ov.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;z-index:99999;background:rgba(0,0,0,.94);display:flex;flex-direction:column;padding:10px;gap:8px";
+    var hint = document.createElement("div");
+    hint.style.cssText = "color:#fff;font-size:15px;text-align:center";
+    hint.textContent = it.type === "pl" ? "👆 ลากนิ้วครอบเฉพาะป้ายทะเบียน" : "👆 ลากนิ้วครอบเฉพาะชื่อและเลข 13 หลัก";
+    var stage = document.createElement("div");
+    stage.style.cssText = "flex:1;min-height:0;display:flex;align-items:center;justify-content:center;position:relative";
+    var cv = newCanvas(1, 1);
+    var sc = Math.min(1, 1400 / Math.max(base.width, base.height));
+    cv.width = Math.round(base.width * sc); cv.height = Math.round(base.height * sc);
+    cv.getContext("2d").drawImage(base, 0, 0, cv.width, cv.height);
+    cv.style.cssText = "max-width:100%;max-height:100%;touch-action:none;display:block;object-fit:contain";
+    var box = document.createElement("div");
+    box.style.cssText = "position:fixed;border:2px solid #f5b81c;background:rgba(245,184,28,.15);display:none;pointer-events:none;z-index:100000";
+    stage.appendChild(cv);
+    var bar = document.createElement("div");
+    bar.style.cssText = "display:flex;gap:8px";
+    function mk(t, f, strong) {
+      var b = document.createElement("button");
+      b.className = "btn"; b.textContent = t; b.style.flex = "1";
+      if (strong) { b.style.background = "#f5b81c"; b.style.color = "#000"; }
+      b.onclick = f; return b;
+    }
+    var r0 = null;
+    function close() { if (ov.parentNode) { ov.parentNode.removeChild(ov); } if (box.parentNode) { box.parentNode.removeChild(box); } }
+    bar.appendChild(mk("ยกเลิก", close));
+    bar.appendChild(mk("✓ อ่านในกรอบ", function () {
+      if (!r0) { hint.textContent = "⚠️ ลากกรอบบนรูปก่อน"; return; }
+      var rc = cv.getBoundingClientRect();
+      var x0 = Math.min(r0.x0, r0.x1), x1 = Math.max(r0.x0, r0.x1), y0 = Math.min(r0.y0, r0.y1), y1 = Math.max(r0.y0, r0.y1);
+      x0 = Math.max(x0, rc.left); x1 = Math.min(x1, rc.right); y0 = Math.max(y0, rc.top); y1 = Math.min(y1, rc.bottom);
+      if (x1 - x0 < 20 || y1 - y0 < 20) { hint.textContent = "⚠️ กรอบเล็กเกินไป ลากใหม่"; return; }
+      it.crop = { x: (x0 - rc.left) / rc.width, y: (y0 - rc.top) / rc.height, w: (x1 - x0) / rc.width, h: (y1 - y0) / rc.height };
+      close();
+      it.state = "wait"; it.name = ""; it.idv = ""; it.plate = ""; renderItem(it); update(); runBatch();
+    }, true));
+    ov.appendChild(hint); ov.appendChild(stage); ov.appendChild(bar);
+    document.body.appendChild(ov); document.body.appendChild(box);
+    cv.addEventListener("pointerdown", function (e) {
+      e.preventDefault();
+      try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+      r0 = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY };
+    });
+    cv.addEventListener("pointermove", function (e) {
+      if (!r0 || e.buttons === 0 && e.pointerType === "mouse") { return; }
+      r0.x1 = e.clientX; r0.y1 = e.clientY;
+      var rc = cv.getBoundingClientRect();
+      var l = Math.max(rc.left, Math.min(r0.x0, r0.x1)), t = Math.max(rc.top, Math.min(r0.y0, r0.y1));
+      var r = Math.min(rc.right, Math.max(r0.x0, r0.x1)), b = Math.min(rc.bottom, Math.max(r0.y0, r0.y1));
+      box.style.display = "block"; box.style.left = l + "px"; box.style.top = t + "px"; box.style.width = (r - l) + "px"; box.style.height = (b - t) + "px";
+    });
+  });
+}
+
 function readBatchItem(it) {
   it.state = "read"; renderItem(it);
   var text = "", info = {}, res = null, texts = [];
-  return fileToCanvas(it.file).then(function (base) {
+  return fileToCanvas(it.file).then(function (base0) {
+    var base = it.crop ? cropFrac(base0, it.crop) : base0;
     it.thumb = makeThumb(base); renderItem(it);
     // ส่งให้ Google อ่าน 2 มุมพร้อมกัน (ภาพขาวดำคมชัด + ภาพสีต้นฉบับ) · รอบแรกผ่านก็จบเลย ไม่รอรอบสอง
     function cloudPass(mk) {
@@ -4865,7 +4936,7 @@ for (var fk in FOLD_IDS) { setFold(fk, !!foldState[fk]); }
 
 // ================== เลขเวอร์ชัน ==================
 // แก้ไฟล์ครั้งไหน ให้เปลี่ยนตรงนี้ จะได้รู้ว่าอัปโหลดตัวใหม่สำเร็จ
-var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 62";
+var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 63";
 $("ver").textContent = "เวอร์ชัน " + APP_VERSION;
 
 // ================== เริ่มต้น ==================
