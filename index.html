@@ -1770,7 +1770,8 @@ function addNameLines(lines, list) {
 function buildMessage1() {
   var lines = [];
 
-  lines.push("สภ.มูโนะ");                 // ข้อความคงที่ (ไม่แสดงในฟอร์ม)
+  lines.push("สภ.มูโนะ");   // ข้อความคงที่ (ไม่แสดงในฟอร์ม) · ย่อหน้าหน้าบรรทัดนี้
+  lines.push("");   // เว้น 1 บรรทัดก่อน "เรียนผู้บังคับบัญชา"
   lines.push("เรียนผู้บังคับบัญชา");        // ข้อความคงที่ (ไม่แสดงในฟอร์ม)
   lines.push("วันนี้ " + ($("dText").value.trim() || "-"));
   lines.push("เวลา " + (getCommittedTime(1) || "-") + " น.");   // ใช้เวลาที่กดยืนยันแล้ว
@@ -2039,6 +2040,7 @@ function drawP2() {
 function buildMessage2() {
   var lines = [];
   lines.push("สภ.มูโนะ");
+  lines.push("");   // เว้น 1 บรรทัดก่อน "เรียนผู้บังคับบัญชา"
   lines.push("เรียนผู้บังคับบัญชา");
   lines.push("วันนี้ " + ($("d2Text").value.trim() || "-"));
   lines.push("เวลา " + (getCommittedTime(2) || "-") + " น.");
@@ -2161,6 +2163,7 @@ function drawP3() {
 function buildMessage3() {
   var lines = [];
   lines.push("สภ.มูโนะ");
+  lines.push("");   // เว้น 1 บรรทัดก่อน "เรียนผู้บังคับบัญชา"
   lines.push("เรียนผู้บังคับบัญชา");
   lines.push("วันนี้ " + ($("d3Text").value.trim() || "-"));
   lines.push("เวลา " + (getCommittedTime(3) || "-") + " น.");
@@ -2290,6 +2293,7 @@ $("p4count").addEventListener("input", function () {
 function buildMessage4() {
   var lines = [];
   lines.push("สภ.มูโนะ");
+  lines.push("");   // เว้น 1 บรรทัดก่อน "เรียนผู้บังคับบัญชา"
   lines.push("เรียนผู้บังคับบัญชา");
   lines.push("วันนี้ " + ($("d4Text").value.trim() || "-"));
   lines.push("เวลา " + (getCommittedTime(4) || "-") + " น.");
@@ -5101,7 +5105,7 @@ for (var fk in FOLD_IDS) { setFold(fk, !!foldState[fk]); }
 
 // ================== เลขเวอร์ชัน ==================
 // แก้ไฟล์ครั้งไหน ให้เปลี่ยนตรงนี้ จะได้รู้ว่าอัปโหลดตัวใหม่สำเร็จ
-var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 67";
+var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 70";
 $("ver").textContent = "เวอร์ชัน " + APP_VERSION;
 
 // ================== เริ่มต้น ==================
