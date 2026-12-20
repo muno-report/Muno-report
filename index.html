@@ -350,6 +350,7 @@ input[type=datetime-local]{width:100%;background:var(--field);color:var(--tx);bo
   <button class="tab" id="tab4">ตรวจห้องขัง</button>
   <button class="tab" id="tab5">ส่งรายชื่ออินทรี03</button>
   <button class="tab" id="tab6">สแกนบัตร / ทะเบียนรถ</button>
+  <button class="tab" id="tab7" style="grid-column:1/-1">รายงานเข้าเวร ปราการ อินทรี</button>
 </div>
 
 <!-- ===== ชุดเวรสำเร็จรูป ===== -->
@@ -797,6 +798,45 @@ input[type=datetime-local]{width:100%;background:var(--field);color:var(--tx);bo
 
 </div><!-- /page6 -->
 
+<!-- ================= หน้า 7: รายงาน ผบ.หมู่ ================= -->
+<div id="page7" style="display:none">
+
+<div class="c">
+  <label class="l" for="d7" style="margin-top:0">วันนี้ <i>เลือกจากปฏิทิน หรือพิมพ์เองก็ได้</i></label>
+  <input type="date" id="d7">
+  <div class="dfmt" id="dfmt7"></div>
+  <input type="text" id="d7Text" placeholder="เช่น 30/09/69" style="margin-top:8px">
+  <button class="btn" id="now7" style="margin-top:10px">ใช้วันที่ปัจจุบัน</button>
+</div>
+
+<div class="c">
+  <label class="l" for="p7Name" style="margin-top:0">ยศ ชื่อ สกุล <i>พิมพ์เอง · จำไว้ให้ครั้งหน้า</i></label>
+  <input type="text" id="p7Name" placeholder="เช่น ด.ต.สมชาย ใจดี" autocomplete="off">
+  <div class="fixrow"><span>ผบ.หมู่(ป)สภ.มูโนะ</span></div>
+  <p class="hint">ข้อความนี้แก้ไม่ได้</p>
+</div>
+
+<div class="c">
+  <div class="l" style="margin-top:0">ปฏิบัติหน้าที่ <i>เลือก 1 อย่าง</i></div>
+  <div id="p7opts"></div>
+  <div class="l">ตั้งแต่เวลา <i>พิมพ์ เช่น 8 หรือ 08.00 หรือ 0800</i></div>
+  <div class="timeRow">
+    <input type="text" id="p7t1" inputmode="decimal" placeholder="เริ่ม เช่น 08.00">
+    <span class="timeFix">-</span>
+    <input type="text" id="p7t2" inputmode="decimal" placeholder="ถึง เช่น 16.00">
+    <span class="timeFix">น.</span>
+  </div>
+</div>
+
+<div class="c">
+  <div class="fixrow" style="margin-top:0"><span>เหตุการณ์ทั่วไปปกติ</span></div>
+  <div class="fixrow"><span>จึงเรียนมาเพื่อโปรดทราบ</span></div>
+  <p class="hint">สองข้อความนี้แก้ไม่ได้ และมีในรายงานทุกครั้ง</p>
+</div>
+
+</div><!-- /page7 -->
+
+
 <div class="l" id="oLabel" style="margin:18px 4px 8px;font-size:18px">ข้อความที่จะส่ง</div>
 <pre id="o"></pre>
 <button class="go" id="pick">📤 ส่งรายงาน <span style="font-weight:400;font-size:14px">(เลือกกลุ่ม)</span></button>
@@ -1029,8 +1069,8 @@ for (var m = 0; m < 60; m++) { $("mm").add(new Option(pad2(m), pad2(m))); }
 
 // เลือกวันจากปฏิทิน -> ใส่ข้อความวันที่ภาษาไทยให้อัตโนมัติ
 // ---------- รูปแบบวันที่: เต็ม (1 ตุลาคม 2569) หรือ ย่อ (01/10/69) ----------
-var DATE_IDS = { 1: ["d", "dText"], 2: ["d2", "d2Text"], 3: ["d3", "d3Text"], 4: ["d4", "d4Text"] };
-var dateFmt = { 1: "full", 2: "short", 3: "short", 4: "short" };
+var DATE_IDS = { 1: ["d", "dText"], 2: ["d2", "d2Text"], 3: ["d3", "d3Text"], 4: ["d4", "d4Text"], 7: ["d7", "d7Text"] };
+var dateFmt = { 1: "full", 2: "short", 3: "short", 4: "short", 7: "short" };
 try {
   var dfSaved = JSON.parse(localStorage.getItem("dateFmt") || "null");
   if (dfSaved) { for (var dk in dfSaved) { dateFmt[dk] = dfSaved[dk]; } }
@@ -4488,7 +4528,7 @@ function applyPageState(page, st) {
 
 // ---------- 1) ใช้เวลาปัจจุบันตอนกดส่ง ----------
 // ถ้าพิมพ์วัน/เวลาเองในช่อง จะไม่เปลี่ยนให้
-var typed = { d1: false, t1: false, d2: false, t2: false, d3: false, t3: false, d4: false, t4: false };
+var typed = { d7: false, d1: false, t1: false, d2: false, t2: false, d3: false, t3: false, d4: false, t4: false };
 $("d4Text").addEventListener("input", function () { typed.d4 = true; });
 $("t4Text").addEventListener("input", function () { typed.t4 = true; });
 ["d4", "hh4", "mm4", "now4"].forEach(function (id) {
@@ -4529,13 +4569,103 @@ function setNowForPage(force) {
   } else if (currentPage === 4) {
     if (force || !typed.d4) { $("d4").value = ymd; date4FromPicker(); typed.d4 = false; }
     if (force || !typed.t4) { $("hh4").value = hh; $("mm4").value = mm; time4FromPicker(); typed.t4 = false; }
+  } else if (currentPage === 7) {
+    setNowDate7(force);
   }
 }
+
+// ================== หน้า 7: รายงาน ผบ.หมู่ ==================
+var P7_END_INDENT = "      ";   // ย่อหน้า "จึงเรียนมาเพื่อโปรดทราบ" (6 ช่อง)
+var P7_DUTIES = ["อินทรี01", "ปราการหน้า"];
+var p7duty = -1;   // -1 = ยังไม่ได้เลือก
+
+try { $("p7Name").value = localStorage.getItem("p7Name") || ""; } catch (e) {}
+function date7FromPicker() { fillDateText(7); update(); }
+function setNow7() {
+  var n = new Date();
+  $("d7").value = n.getFullYear() + "-" + pad2(n.getMonth() + 1) + "-" + pad2(n.getDate());
+  date7FromPicker();
+}
+$("d7").addEventListener("input", date7FromPicker);
+$("d7Text").addEventListener("input", update);
+$("now7").onclick = setNow7;
+$("p7Name").addEventListener("input", function () {
+  try { localStorage.setItem("p7Name", this.value); } catch (e) {}
+  update();
+});
+
+// เวลา: 8 -> 08.00 · 800 / 0800 -> 08.00 · 8:30 -> 08.30
+function normTime7(v) {
+  var t = String(v || "").replace(/\s+/g, "").replace(/[:：,]/g, ".");
+  var m;
+  if ((m = t.match(/^(\d{1,2})$/))) { return pad2(Number(m[1])) + ".00"; }
+  if ((m = t.match(/^(\d{1,2})\.(\d{1,2})$/))) { return pad2(Number(m[1])) + "." + (m[2].length === 1 ? m[2] + "0" : m[2]); }
+  if ((m = t.match(/^(\d{1,2})(\d{2})$/))) { return pad2(Number(m[1])) + "." + m[2]; }
+  return t;
+}
+function validTime7(t) {
+  var m = String(t).match(/^(\d{2})\.(\d{2})$/);
+  return !!m && Number(m[1]) <= 24 && Number(m[2]) <= 59;
+}
+$("p7t1").addEventListener("input", update);
+$("p7t2").addEventListener("input", update);
+$("p7t1").addEventListener("blur", function () { this.value = normTime7(this.value); update(); });
+$("p7t2").addEventListener("blur", function () { this.value = normTime7(this.value); update(); });
+
+function drawP7() {
+  var box = $("p7opts");
+  box.innerHTML = "";
+  for (var i = 0; i < P7_DUTIES.length; i++) {
+    var b = document.createElement("button");
+    b.className = "btn opt" + (p7duty === i ? " on" : "");
+    b.textContent = (p7duty === i ? "☑️ " : "") + P7_DUTIES[i];
+    b.setAttribute("data-i", i);
+    b.onclick = function () {
+      p7duty = Number(this.getAttribute("data-i"));
+      drawP7();
+      update();
+    };
+    box.appendChild(b);
+  }
+}
+
+function buildMessage7() {
+  var lines = [];
+  lines.push("สภ.มูโนะ");
+  lines.push("");   // เว้น 1 บรรทัดก่อน "เรียนผู้บังคับบัญชา"
+  lines.push("เรียนผู้บังคับบัญชา");
+  lines.push("วันนี้ " + ($("d7Text").value.trim() || "-"));
+  lines.push($("p7Name").value.trim() || "-");
+  lines.push("ผบ.หมู่(ป)สภ.มูโนะ");
+  var t1 = normTime7($("p7t1").value) || "-", t2 = normTime7($("p7t2").value) || "-";
+  lines.push("ปฏิบัติหน้าที่ " + (p7duty >= 0 ? P7_DUTIES[p7duty] : "-") + " ตั้งแต่ " + t1 + "-" + t2 + " น.");
+  lines.push("เหตุการณ์ทั่วไปปกติ");
+  lines.push(P7_END_INDENT + "จึงเรียนมาเพื่อโปรดทราบ");
+  return lines.join("\n");
+}
+
+function checkForm7() {
+  if (!$("p7Name").value.trim()) { toast("กรุณาพิมพ์ ยศ ชื่อ สกุล"); return false; }
+  if (p7duty < 0) { toast("กรุณาเลือกหน้าที่ที่ปฏิบัติ"); return false; }
+  if (!validTime7(normTime7($("p7t1").value)) || !validTime7(normTime7($("p7t2").value))) {
+    toast("กรุณาใส่เวลาเริ่มและเวลาสิ้นสุดให้ถูกต้อง เช่น 08.00 และ 16.00");
+    return false;
+  }
+  return true;
+}
+
+function setNowDate7(force) {
+  if (force || !typed.d7) { setNow7(); typed.d7 = false; }
+}
+$("d7Text").addEventListener("input", function () { typed.d7 = true; });
+$("d7").addEventListener("input", function () { typed.d7 = false; });
+$("now7").addEventListener("click", function () { typed.d7 = false; });
 
 function refreshTimeBeforeSend() {
   // ยกเลิกแล้ว: เวลาในรายงานใช้ค่าที่กด "ใส่เวลานี้ลงรายงาน" ไว้
 }
 function buildMessage() {
+  if (currentPage === 7) { return buildMessage7(); }
   if (currentPage === 6) { return buildMessage6(); }
   if (currentPage === 5) { return buildMessage5(); }
   if (currentPage === 4) { return buildMessage4(); }
@@ -4548,6 +4678,7 @@ function checkForm() {
     toast("กรุณากด ✓ ใส่เวลานี้ลงรายงาน ก่อนส่ง");
     return false;
   }
+  if (currentPage === 7) { return checkForm7(); }
   if (currentPage === 6) { return checkForm6(); }
   if (currentPage === 5) { return checkForm5(); }
   if (currentPage === 4) { return checkForm4(); }
@@ -4561,6 +4692,7 @@ function histStamp() {
     return "[ส่งรายชื่ออินทรี03] " + pad2(nw.getDate()) + "/" + pad2(nw.getMonth() + 1) + "/" + String(nw.getFullYear() + 543).slice(-2)
          + " " + pad2(nw.getHours()) + "." + pad2(nw.getMinutes()) + " น.";
   }
+  if (currentPage === 7) { return "[รายงานเข้าเวร ปราการ อินทรี] " + $("d7Text").value; }
   if (currentPage === 4) { return "[ตรวจห้องขัง] " + $("d4Text").value + " " + getCommittedTime(4) + " น."; }
   if (currentPage === 3) { return "[ตรวจปราการและอินทรี] " + $("d3Text").value + " " + getCommittedTime(3) + " น."; }
   if (currentPage === 2) { return "[ตรวจความพร้อม] " + $("d2Text").value + " " + getCommittedTime(2) + " น."; }
@@ -4575,8 +4707,10 @@ function showPage(n) {
   $("page4").style.display = (n === 4) ? "block" : "none";
   $("page5").style.display = (n === 5) ? "block" : "none";
   $("page6").style.display = (n === 6) ? "block" : "none";
-  $("finishRow").style.display = (n >= 5) ? "none" : "flex";   // หน้าอินทรี03 / สแกน ซ่อนตัวเลือกจบการรายงาน
-  $("fold_preset").style.display = (n === 6) ? "none" : "";    // หน้าสแกนไม่มีชุดสำเร็จรูป
+  $("page7").style.display = (n === 7) ? "block" : "none";
+  $("tab7").classList.toggle("on", n === 7);
+  $("finishRow").style.display = (n >= 5 && n !== 7) ? "none" : "flex";   // หน้าอินทรี03 / สแกน ซ่อนตัวเลือกจบการรายงาน
+  $("fold_preset").style.display = (n === 6 || n === 7) ? "none" : "";    // หน้าสแกนไม่มีชุดสำเร็จรูป
   // หน้าสแกน: ไม่มีข้อความที่จะส่ง ปุ่มส่ง ปุ่มคัดลอก และประวัติการส่ง
   ["oLabel", "o", "pick", "cp"].forEach(function (id) {
     $(id).style.display = (n === 6) ? "none" : "";
@@ -4588,6 +4722,7 @@ function showPage(n) {
   $("tab3").classList.toggle("on", n === 3);
   $("tab4").classList.toggle("on", n === 4);
   $("tab5").classList.toggle("on", n === 5);
+  if (n === 7) { setNowDate7(false); }   // วันที่ของวันนี้ (ถ้าไม่ได้พิมพ์เอง)
   try { localStorage.setItem("lastPage", String(n)); } catch (e) {}
   if (typeof drawPresets === "function") { drawPresets(); }
   update();
@@ -4599,6 +4734,7 @@ $("tab3").onclick = function () { showPage(3); };
 $("tab4").onclick = function () { showPage(4); };
 $("tab5").onclick = function () { showPage(5); };
 $("tab6").onclick = function () { showPage(6); };
+$("tab7").onclick = function () { showPage(7); };
 
 // ================== จำค่า / ชุดเวร / ล้างฟอร์ม ==================
 
@@ -4723,7 +4859,7 @@ function presetSummary(st) {
   return parts.join(" · ") || "ว่าง";
 }
 
-var PAGE_NAMES = { 1: "รายงานการปฏิบัติ", 2: "ตรวจความพร้อม", 3: "ตรวจปราการและอินทรี", 4: "ตรวจห้องขัง", 5: "ส่งรายชื่ออินทรี03", 6: "สแกนบัตร / ทะเบียนรถ" };
+var PAGE_NAMES = { 1: "รายงานการปฏิบัติ", 2: "ตรวจความพร้อม", 3: "ตรวจปราการและอินทรี", 4: "ตรวจห้องขัง", 5: "ส่งรายชื่ออินทรี03", 6: "สแกนบัตร / ทะเบียนรถ", 7: "รายงานเข้าเวร ปราการ อินทรี" };
 
 // แสดงเฉพาะชุดของหน้าที่เปิดอยู่
 function drawPresets() {
@@ -4842,6 +4978,8 @@ $("clearAll").onclick = function () {
     applyState3({ d: [], opt: 0, show: { normal3: true, end3: true } });
   } else if (currentPage === 4) {
     applyState4({ e: [], has: 0, count: 1, show: { normal4: true, end4: true } });
+  } else if (currentPage === 7) {
+    p7duty = -1; $("p7t1").value = ""; $("p7t2").value = ""; drawP7();
   } else if (currentPage === 6) {
     clearScan();
   } else {
@@ -4933,7 +5071,7 @@ function pageFromUrl() {
       p = new URLSearchParams(q.get("liff.state").replace(/^[^?]*\?/, "")).get("page");
     }
     p = Number(p);
-    if (p >= 1 && p <= 6) { return p; }
+    if (p >= 1 && p <= 7) { return p; }
   } catch (e) {}
   return 0;
 }
@@ -5077,7 +5215,8 @@ setInterval(tickClock, 1000);
 
 // ป้ายปุ่มรูปแบบวันที่ ให้ตรงกับวันที่ที่เลือก
 function refreshDateFmtLabels() {
-  for (var pg = 1; pg <= 4; pg++) {
+  for (var pg = 1; pg <= 7; pg++) {
+    if (!DATE_IDS[pg]) { continue; }
     var parts = $(DATE_IDS[pg][0]).value.split("-");
     if (parts.length !== 3) { continue; }
     var btns = $("dfmt" + pg).querySelectorAll(".btn");
@@ -5112,7 +5251,7 @@ for (var fk in FOLD_IDS) { setFold(fk, !!foldState[fk]); }
 
 // ================== เลขเวอร์ชัน ==================
 // แก้ไฟล์ครั้งไหน ให้เปลี่ยนตรงนี้ จะได้รู้ว่าอัปโหลดตัวใหม่สำเร็จ
-var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 72";
+var APP_VERSION = "11 ธ.ค. 69 · รุ่นที่ 74";
 $("ver").textContent = "เวอร์ชัน " + APP_VERSION;
 
 // ================== เริ่มต้น ==================
@@ -5128,8 +5267,10 @@ startLiff();
 loadShared();
 loadNames();
 drawPresets();
+drawP7();
+setNow7();
 restoreLastForm();   // ใส่ค่าครั้งก่อน (วันที่/เวลาใช้ของปัจจุบัน)
-drawDateFmt(1); drawDateFmt(2); drawDateFmt(3); drawDateFmt(4);
+drawDateFmt(1); drawDateFmt(2); drawDateFmt(3); drawDateFmt(4); drawDateFmt(7);
 for (var cpg = 1; cpg <= 4; cpg++) { drawCommitStatus(cpg); }
 tickClock();
 fillDateText(1);
@@ -5143,7 +5284,7 @@ restoreLast5();
 restoring = false;
 var lastPage = 1;
 try { lastPage = Number(localStorage.getItem("lastPage")) || 1; } catch (e) {}
-if (lastPage < 1 || lastPage > 6) { lastPage = 1; }
+if (lastPage < 1 || lastPage > 7) { lastPage = 1; }
 // ลำดับ: ลิงก์ ?page= > หน้าที่ใช้ล่าสุด
 var startPage = pageFromUrl() || lastPage;
 showPage(startPage);
